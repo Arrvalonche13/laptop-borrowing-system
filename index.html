@@ -1,849 +1,1899 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบยืมคืนคอมพิวเตอร์พกพา - PSU</title>
-    
-    <!-- EmailJS SDK -->
-    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
-    
-    <!-- Firebase SDK v9 (Modular) -->
-    <script type="module">
-        // Firebase config จะถูกตั้งค่าใน app.js
-        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-        import { getDatabase } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
-        
-        window.firebaseImports = {
-            initializeApp,
-            getDatabase
-        };
-    </script>
-    
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Sarabun', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
-            min-height: 100vh;
-            padding: 20px;
-        }
-
-        .container {
-            max-width: 1400px;
-            margin: 0 auto;
-            background: white;
-            border-radius: 25px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
-            overflow: hidden;
-        }
-
-        .header {
-            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
-            color: #2d3748;
-            padding: 30px;
-            text-align: center;
-            position: relative;
-        }
-
-        .header h1 {
-            font-size: 2.5rem;
-            margin-bottom: 10px;
-            font-weight: 700;
-        }
-
-        .header p {
-            font-size: 1.1rem;
-            opacity: 0.8;
-        }
-
-        .realtime-indicator {
-            position: absolute;
-            top: 20px;
-            left: 30px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            background: white;
-            padding: 8px 15px;
-            border-radius: 20px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            font-size: 0.9rem;
-        }
-
-        .realtime-dot {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: #10b981;
-            animation: pulse 2s infinite;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
-        }
-
-        .user-info {
-            position: absolute;
-            top: 20px;
-            right: 30px;
-            background: white;
-            padding: 10px 20px;
-            border-radius: 20px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-            font-size: 0.9rem;
-        }
-
-        .user-info button {
-            margin-left: 10px;
-            padding: 5px 15px;
-            border: none;
-            background: #fc8181;
-            color: white;
-            border-radius: 15px;
-            cursor: pointer;
-            font-size: 0.9rem;
-        }
-
-        .nav-tabs {
-            display: flex;
-            background: #f7fafc;
-            border-bottom: 2px solid #e2e8f0;
-            overflow-x: auto;
-        }
-
-        .nav-tab {
-            flex: 1;
-            min-width: 150px;
-            padding: 15px 20px;
-            text-align: center;
-            cursor: pointer;
-            border: none;
-            background: transparent;
-            font-size: 1rem;
-            font-weight: 500;
-            color: #4a5568;
-            transition: all 0.3s;
-            border-bottom: 3px solid transparent;
-        }
-
-        .nav-tab:hover {
-            background: #edf2f7;
-        }
-
-        .nav-tab.active {
-            color: #667eea;
-            border-bottom-color: #a8edea;
-            background: white;
-        }
-
-        .nav-tab.disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        .content {
-            padding: 30px;
-            min-height: 500px;
-        }
-
-        .page {
-            display: none;
-        }
-
-        .page.active {
-            display: block;
-        }
-
-        /* หน้าที่ 1: สถานะคอมพิวเตอร์ */
-        .status-summary {
-            display: flex;
-            gap: 20px;
-            margin-bottom: 30px;
-            flex-wrap: wrap;
-        }
-
-        .summary-card {
-            flex: 1;
-            min-width: 200px;
-            padding: 25px;
-            border-radius: 20px;
-            color: white;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-        }
-
-        .summary-card.available {
-            background: linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%);
-        }
-
-        .summary-card.borrowed {
-            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
-        }
-
-        .summary-card.maintenance {
-            background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
-        }
-
-        .summary-card .count {
-            font-size: 3rem;
-            font-weight: bold;
-            margin-bottom: 10px;
-        }
-
-        .summary-card .label {
-            font-size: 1.2rem;
-        }
-
-        .computers-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 20px;
-        }
-
-        .computer-card {
-            border-radius: 20px;
-            padding: 25px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-            transition: transform 0.3s, box-shadow 0.3s;
-            cursor: pointer;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .computer-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 6px;
-        }
-
-        .computer-card:hover {
-            transform: translateY(-8px);
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.15);
-        }
-
-        .computer-card.available {
-            background: linear-gradient(135deg, #e0f7fa 0%, #e8f5e9 100%);
-            border: 2px solid #81c784;
-        }
-
-        .computer-card.available::before {
-            background: linear-gradient(90deg, #66bb6a, #81c784);
-        }
-
-        .computer-card.borrowed {
-            background: linear-gradient(135deg, #ffebee 0%, #fce4ec 100%);
-            border: 2px solid #ef5350;
-        }
-
-        .computer-card.borrowed::before {
-            background: linear-gradient(90deg, #ef5350, #ec407a);
-        }
-
-        .computer-card.maintenance {
-            background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%);
-            border: 2px solid #ff9800;
-        }
-
-        .computer-card.maintenance::before {
-            background: linear-gradient(90deg, #ff9800, #ffb74d);
-        }
-
-        .computer-id {
-            font-size: 2rem;
-            font-weight: bold;
-            margin-bottom: 15px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            color: #2d3748;
-        }
-
-        .computer-id .icon {
-            font-size: 2.2rem;
-        }
-
-        .status-badge {
-            display: inline-block;
-            padding: 8px 18px;
-            border-radius: 25px;
-            font-size: 0.95rem;
-            font-weight: 600;
-            margin-bottom: 12px;
-        }
-
-        .status-badge.available {
-            background: #66bb6a;
-            color: white;
-        }
-
-        .status-badge.borrowed {
-            background: #ef5350;
-            color: white;
-        }
-
-        .status-badge.maintenance {
-            background: #ff9800;
-            color: white;
-        }
-
-        .due-date {
-            margin-top: 12px;
-            padding: 12px;
-            background: rgba(0, 0, 0, 0.05);
-            border-radius: 12px;
-            font-size: 0.9rem;
-        }
-
-        .due-date strong {
-            display: block;
-            margin-bottom: 6px;
-            color: #4a5568;
-        }
-
-        .due-date .date {
-            font-size: 1.1rem;
-            font-weight: bold;
-            color: #ef5350;
-        }
-
-        .borrower-info {
-            margin-top: 10px;
-            font-size: 0.9rem;
-            color: #4a5568;
-        }
-
-        /* หน้าที่ 2: การจองคอมพิวเตอร์ */
-        .booking-form {
-            max-width: 800px;
-            margin: 0 auto;
-            background: linear-gradient(135deg, #ffeef8 0%, #e0f7fa 100%);
-            padding: 40px;
-            border-radius: 25px;
-            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
-        }
-
-        .form-group {
-            margin-bottom: 25px;
-        }
-
-        .form-group label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: 600;
-            color: #2d3748;
-            font-size: 1rem;
-        }
-
-        .form-group input,
-        .form-group select,
-        .form-group textarea {
-            width: 100%;
-            padding: 12px 18px;
-            border: 2px solid #e2e8f0;
-            border-radius: 15px;
-            font-size: 1rem;
-            transition: border-color 0.3s;
-            background: white;
-        }
-
-        .form-group input:focus,
-        .form-group select:focus,
-        .form-group textarea:focus {
-            outline: none;
-            border-color: #a8edea;
-        }
-
-        .form-group textarea {
-            resize: vertical;
-            min-height: 100px;
-        }
-
-        .required {
-            color: #ef5350;
-        }
-
-        .btn-primary {
-            width: 100%;
-            padding: 15px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border: none;
-            border-radius: 15px;
-            font-size: 1.1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: transform 0.2s;
-            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
-        }
-
-        .btn-primary:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-        }
-
-        .note-section {
-            margin-top: 30px;
-            padding: 20px;
-            background: #fff9e6;
-            border-left: 5px solid #ffd54f;
-            border-radius: 10px;
-        }
-
-        .note-section h3 {
-            color: #f57c00;
-            margin-bottom: 15px;
-        }
-
-        .note-section ul {
-            list-style: none;
-            padding-left: 0;
-        }
-
-        .note-section li {
-            padding: 8px 0;
-            color: #5d4037;
-        }
-
-        .note-section li:before {
-            content: "⚠️ ";
-            margin-right: 8px;
-        }
-
-        /* หน้าที่ 3: การจัดการสิทธิ์ */
-        .permission-form {
-            max-width: 700px;
-            margin: 0 auto;
-        }
-
-        .permission-card {
-            background: linear-gradient(135deg, #e3f2fd 0%, #f3e5f5 100%);
-            padding: 30px;
-            border-radius: 20px;
-            margin-bottom: 25px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-        }
-
-        .permission-card h3 {
-            color: #1976d2;
-            margin-bottom: 20px;
-            font-size: 1.3rem;
-        }
-
-        /* หน้าที่ 4: การจัดการคอมพิวเตอร์ */
-        .management-grid {
-            display: grid;
-            gap: 20px;
-        }
-
-        .management-card {
-            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-            padding: 25px;
-            border-radius: 20px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-        }
-
-        .management-card h4 {
-            margin-bottom: 15px;
-            color: #2d3748;
-        }
-
-        .inline-form {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 15px;
-            margin-top: 15px;
-        }
-
-        .btn-save {
-            padding: 10px 20px;
-            background: linear-gradient(135deg, #56ccf2 0%, #2f80ed 100%);
-            color: white;
-            border: none;
-            border-radius: 12px;
-            cursor: pointer;
-            font-weight: 600;
-            transition: transform 0.2s;
-        }
-
-        .btn-save:hover {
-            transform: scale(1.05);
-        }
-
-        /* หน้าที่ 5: Log */
-        .log-table-container {
-            overflow-x: auto;
-            background: white;
-            border-radius: 20px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        thead {
-            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
-        }
-
-        th, td {
-            padding: 15px;
-            text-align: left;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        th {
-            font-weight: 600;
-            color: #2d3748;
-        }
-
-        tbody tr:hover {
-            background: #f7fafc;
-        }
-
-        .status-approved {
-            color: #66bb6a;
-            font-weight: 600;
-        }
-
-        .status-rejected {
-            color: #ef5350;
-            font-weight: 600;
-        }
-
-        .status-pending {
-            color: #ff9800;
-            font-weight: 600;
-        }
-
-        /* Login Modal */
-        .modal {
-            display: none;
-            position: fixed;
-            z-index: 1000;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            align-items: center;
-            justify-content: center;
-        }
-
-        .modal.show {
-            display: flex;
-        }
-
-        .modal-content {
-            background: white;
-            padding: 40px;
-            border-radius: 25px;
-            max-width: 450px;
-            width: 90%;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-        }
-
-        .modal-content h2 {
-            margin-bottom: 25px;
-            color: #2d3748;
-            text-align: center;
-        }
-
-        .alert {
-            padding: 15px;
-            border-radius: 12px;
-            margin-bottom: 20px;
-            text-align: center;
-            font-weight: 500;
-        }
-
-        .alert-success {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
-
-        .alert-error {
-            background: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
-
-        .alert-info {
-            background: #d1ecf1;
-            color: #0c5460;
-            border: 1px solid #bee5eb;
-        }
-
-        .alert-warning {
-            background: #fff3cd;
-            color: #856404;
-            border: 1px solid #ffeeba;
-        }
-
-        /* Loading Spinner */
-        .spinner {
-            border: 4px solid #f3f3f3;
-            border-top: 4px solid #667eea;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            animation: spin 1s linear infinite;
-            margin: 20px auto;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        @media (max-width: 768px) {
-            .header h1 {
-                font-size: 1.8rem;
-            }
-
-            .computers-grid {
-                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-            }
-
-            .status-summary {
-                flex-direction: column;
-            }
-
-            .inline-form {
-                grid-template-columns: 1fr;
-            }
-
-            .user-info, .realtime-indicator {
-                position: static;
-                margin: 10px 0;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PSU Asset Hub — ระบบยืมคอมพิวเตอร์</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+
+<style>
+/* ============================================================
+   DESIGN TOKENS
+============================================================ */
+:root {
+  --fog:      #EEF1F7;
+  --fog-2:    #E2E7F0;
+  --white:    #FFFFFF;
+  --night:    #1A2B4A;
+  --slate:    #4A5878;
+  --mist:     #8FA3C0;
+  --cobalt:   #4A7CF7;
+  --cobalt-l: #EEF3FE;
+  --jade:     #10B981;
+  --jade-l:   #ECFDF5;
+  --amber:    #F59E0B;
+  --amber-l:  #FFFBEB;
+  --coral:    #F43F5E;
+  --coral-l:  #FFF1F3;
+  --grape:    #8B5CF6;
+  --grape-l:  #F5F3FF;
+
+  --sh-sm:
+    0 0 0 1px rgba(255,255,255,.9),
+    0 1px 3px rgba(26,43,74,.04),
+    0 4px 12px rgba(26,43,74,.06),
+    0 10px 28px rgba(26,43,74,.07);
+  --sh-md:
+    0 0 0 1px rgba(255,255,255,.95),
+    0 2px 6px rgba(26,43,74,.05),
+    0 8px 20px rgba(26,43,74,.08),
+    0 24px 56px rgba(26,43,74,.10);
+  --sh-lg:
+    0 0 0 1px rgba(255,255,255,.95),
+    0 4px 10px rgba(26,43,74,.06),
+    0 16px 32px rgba(26,43,74,.10),
+    0 40px 80px rgba(26,43,74,.14);
+
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 26px;
+  --r-2xl:34px;
+
+  --ease: cubic-bezier(.4,0,.2,1);
+  --tf: .16s;
+  --ts: .26s;
+}
+
+/* ============================================================
+   RESET
+============================================================ */
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+html { scroll-behavior:smooth; }
+
+body {
+  font-family: 'DM Sans','Plus Jakarta Sans',sans-serif;
+  background-color: var(--fog);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Ccircle cx='40' cy='40' r='1.5' fill='%231A2B4A' opacity='.06'/%3E%3Ccircle cx='0' cy='0' r='1.5' fill='%231A2B4A' opacity='.06'/%3E%3Ccircle cx='80' cy='0' r='1.5' fill='%231A2B4A' opacity='.06'/%3E%3Ccircle cx='0' cy='80' r='1.5' fill='%231A2B4A' opacity='.06'/%3E%3Ccircle cx='80' cy='80' r='1.5' fill='%231A2B4A' opacity='.06'/%3E%3Cline x1='0' y1='0' x2='40' y2='40' stroke='%231A2B4A' stroke-width='.5' opacity='.035'/%3E%3Cline x1='80' y1='0' x2='40' y2='40' stroke='%231A2B4A' stroke-width='.5' opacity='.035'/%3E%3Cline x1='0' y1='80' x2='40' y2='40' stroke='%231A2B4A' stroke-width='.5' opacity='.035'/%3E%3Cline x1='80' y1='80' x2='40' y2='40' stroke='%231A2B4A' stroke-width='.5' opacity='.035'/%3E%3C/svg%3E");
+  min-height: 100vh;
+  color: var(--night);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* ============================================================
+   BROWSER CHROME
+============================================================ */
+.browser-chrome {
+  background: linear-gradient(180deg,#D8DCE8,#CDD2DF);
+  padding: 10px 20px 0;
+  display: flex; align-items: center; gap: 14px;
+  border-bottom: 1px solid rgba(0,0,0,.08);
+  position: sticky; top: 0; z-index: 200;
+}
+
+.chrome-dots { display:flex; gap:6px; flex-shrink:0; }
+.chrome-dot { width:12px; height:12px; border-radius:50%; }
+.chrome-dot:nth-child(1){background:#FF5F57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18);}
+.chrome-dot:nth-child(2){background:#FFBD2E;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18);}
+.chrome-dot:nth-child(3){background:#28C840;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18);}
+
+.chrome-url {
+  flex:1; max-width:500px;
+  background:rgba(255,255,255,.75); border:1px solid rgba(0,0,0,.1);
+  border-radius:8px 8px 0 0; padding:7px 14px;
+  font-size:12px; color:var(--slate);
+  display:flex; align-items:center; gap:6px;
+}
+
+.chrome-url-host { color:var(--night); font-weight:600; }
+
+/* ============================================================
+   TOPBAR
+============================================================ */
+.topbar {
+  background:var(--white);
+  border-bottom:1px solid var(--fog-2);
+  padding:0 28px;
+  display:flex; align-items:center; gap:20px;
+  height:58px;
+  box-shadow:0 1px 0 var(--fog-2), 0 2px 10px rgba(26,43,74,.04);
+  position:sticky; top:43px; z-index:100;
+}
+
+.t-logo {
+  display:flex; align-items:center; gap:10px; margin-right:4px;
+}
+
+.t-logo-mark {
+  width:34px; height:34px;
+  background:linear-gradient(135deg,var(--cobalt),#2552CC);
+  border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:16px;
+  box-shadow:0 3px 10px rgba(74,124,247,.35);
+  flex-shrink:0;
+}
+
+.t-logo-text { line-height:1.2; }
+.t-logo-name {
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:.92rem; font-weight:700;
+  color:var(--night);
+}
+.t-logo-sub { font-size:.65rem; color:var(--mist); }
+
+.t-nav { display:flex; gap:2px; flex:1; }
+
+.tnav {
+  padding:8px 14px; background:transparent; border:none;
+  border-radius:var(--r-sm);
+  font-family:'DM Sans',sans-serif;
+  font-size:.84rem; font-weight:500;
+  color:var(--mist); cursor:pointer;
+  transition:all var(--tf) var(--ease);
+  white-space:nowrap;
+}
+
+.tnav:hover:not(:disabled) { background:var(--fog); color:var(--slate); }
+.tnav.active { background:var(--cobalt-l); color:var(--cobalt); }
+.tnav:disabled { opacity:.35; cursor:not-allowed; }
+
+.t-right { margin-left:auto; display:flex; align-items:center; gap:10px; }
+
+.user-chip {
+  display:none; align-items:center; gap:8px;
+  background:var(--fog); border:1px solid var(--fog-2);
+  padding:5px 12px 5px 5px; border-radius:100px;
+  font-size:.78rem; color:var(--slate);
+}
+
+.user-chip.show { display:flex; }
+
+.chip-av {
+  width:26px; height:26px; border-radius:50%;
+  background:linear-gradient(135deg,var(--cobalt),#2552CC);
+  display:flex; align-items:center; justify-content:center;
+  color:white; font-size:10px; font-weight:700;
+}
+
+.chip-out {
+  background:none; border:none;
+  color:var(--mist); font-size:.75rem;
+  cursor:pointer; padding:0;
+  font-family:inherit;
+}
+
+.chip-out:hover { color:var(--coral); }
+
+.login-btn {
+  padding:8px 16px;
+  background:var(--cobalt-l); border:1px solid rgba(74,124,247,.2);
+  border-radius:var(--r-sm); color:var(--cobalt);
+  font-family:'DM Sans',sans-serif; font-size:.82rem; font-weight:600;
+  cursor:pointer; transition:all var(--tf);
+}
+
+.login-btn:hover { background:rgba(74,124,247,.15); }
+
+/* ============================================================
+   MAIN + BENTO
+============================================================ */
+.main {
+  padding:22px 28px 60px;
+  max-width:1400px; margin:0 auto;
+}
+
+.page { display:none; }
+.page.active { display:block; animation:pageIn .28s var(--ease) both; }
+
+@keyframes pageIn {
+  from{opacity:0;transform:translateY(8px)}
+  to  {opacity:1;transform:translateY(0)}
+}
+
+.bento {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:14px;
+}
+
+@media(max-width:1100px){.bento{grid-template-columns:repeat(2,1fr);}}
+@media(max-width:640px){.bento{grid-template-columns:1fr;}.main{padding:14px 14px 48px;}}
+
+/* ============================================================
+   SIGNATURE: CHROME-EDGE CARD
+============================================================ */
+.card {
+  background:var(--white);
+  border-radius:var(--r-xl);
+  box-shadow:var(--sh-md);
+  padding:22px;
+  position:relative; overflow:hidden;
+  transition:box-shadow var(--ts) var(--ease), transform var(--ts) var(--ease);
+}
+
+.card:hover {
+  box-shadow:var(--sh-lg);
+  transform:translateY(-1px);
+}
+
+/* chrome edge highlight */
+.card::before {
+  content:'';
+  position:absolute; top:0; left:0; right:0; height:1px;
+  background:linear-gradient(90deg,rgba(255,255,255,1),rgba(255,255,255,.5) 60%,transparent);
+  z-index:1;
+}
+
+.col-2{ grid-column:span 2; }
+.col-3{ grid-column:span 3; }
+.col-4{ grid-column:span 4; }
+.row-2{ grid-row:span 2; }
+.row-3{ grid-row:span 3; }
+
+@media(max-width:1100px){.col-2,.col-3,.col-4{grid-column:span 2;}}
+@media(max-width:640px){.col-2,.col-3,.col-4,.row-2,.row-3{grid-column:span 1;grid-row:span 1;}}
+
+/* ============================================================
+   STAT CARDS
+============================================================ */
+.stat-card { padding:20px 20px 16px; cursor:default; }
+
+.stat-ico {
+  position:absolute; top:18px; right:18px;
+  width:38px; height:38px; border-radius:var(--r-md);
+  display:flex; align-items:center; justify-content:center;
+  font-size:1.1rem;
+}
+
+.stat-eye {
+  font-size:.65rem; font-weight:700;
+  letter-spacing:.1em; text-transform:uppercase;
+  color:var(--mist); margin-bottom:10px;
+}
+
+.stat-val {
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:2.3rem; font-weight:800;
+  line-height:1; margin-bottom:5px;
+  letter-spacing:-.02em;
+}
+
+.stat-lbl { font-size:.78rem; color:var(--slate); }
+
+.stat-bar {
+  height:3px; background:var(--fog);
+  border-radius:100px; margin-top:12px; overflow:hidden;
+}
+
+.bar-fill {
+  height:100%; border-radius:100px;
+  transition:width .8s var(--ease);
+}
+
+.c-v{ color:var(--cobalt); } .c-i{ background:var(--cobalt-l); }
+.j-v{ color:var(--jade);   } .j-i{ background:var(--jade-l);   }
+.a-v{ color:var(--amber);  } .a-i{ background:var(--amber-l);  }
+.r-v{ color:var(--coral);  } .r-i{ background:var(--coral-l);  }
+.g-v{ color:var(--grape);  } .g-i{ background:var(--grape-l);  }
+
+/* ============================================================
+   SECTION HEADER
+============================================================ */
+.s-head {
+  display:flex; align-items:center;
+  justify-content:space-between; margin-bottom:16px;
+}
+
+.s-title {
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:.9rem; font-weight:700;
+  color:var(--night);
+  display:flex; align-items:center; gap:8px;
+}
+
+.s-ico {
+  width:26px; height:26px; border-radius:7px;
+  display:flex; align-items:center;
+  justify-content:center; font-size:.8rem;
+}
+
+.pill {
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:.65rem; font-weight:700;
+  padding:2px 8px; border-radius:100px; border:1px solid;
+}
+
+/* ============================================================
+   COMPUTER GRID
+============================================================ */
+.comp-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(108px,1fr));
+  gap:8px;
+}
+
+.ctile {
+  background:var(--fog);
+  border:1.5px solid transparent;
+  border-radius:var(--r-md); padding:14px 10px;
+  cursor:pointer; transition:all var(--tf) var(--ease);
+  position:relative;
+}
+
+.ctile:hover:not(.busy):not(.maint) {
+  background:var(--cobalt-l);
+  border-color:rgba(74,124,247,.3);
+  transform:scale(1.03);
+}
+
+.ctile.selected {
+  background:var(--cobalt-l);
+  border-color:var(--cobalt);
+  box-shadow:0 0 0 3px rgba(74,124,247,.1);
+}
+
+.ctile.busy { opacity:.6; cursor:not-allowed; }
+.ctile.maint{ opacity:.5; cursor:not-allowed; }
+
+.ctile-icon{ font-size:1.4rem; display:block; margin-bottom:6px; }
+
+.ctile-id {
+  font-family:'JetBrains Mono',monospace;
+  font-size:.68rem; font-weight:500;
+  color:var(--night); margin-bottom:3px;
+}
+
+.ctile-status{ font-size:.6rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.cs-free { color:var(--jade); }
+.cs-busy { color:var(--coral); }
+.cs-maint{ color:var(--amber); }
+
+.ctile-borrower{
+  font-size:.58rem; color:var(--mist);
+  margin-top:4px; line-height:1.3;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
+/* ============================================================
+   ACTIVITY FEED
+============================================================ */
+.feed { display:flex; flex-direction:column; }
+
+.feed-item {
+  display:flex; align-items:flex-start; gap:10px;
+  padding:10px 0; border-bottom:1px solid var(--fog);
+}
+.feed-item:last-child{ border-bottom:none; }
+
+.feed-ico {
+  width:34px; height:34px; border-radius:9px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:.95rem; flex-shrink:0;
+}
+
+.feed-body{ flex:1; min-width:0; }
+
+.feed-name{
+  font-weight:600; font-size:.85rem;
+  color:var(--night);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
+.feed-sub{
+  font-size:.72rem; color:var(--mist);
+  margin-top:2px; line-height:1.4;
+}
+
+.feed-right{ text-align:right; flex-shrink:0; }
+
+.feed-comp{
+  font-family:'JetBrains Mono',monospace;
+  font-size:.68rem; color:var(--slate);
+  background:var(--fog); padding:2px 7px;
+  border-radius:5px; display:inline-block; margin-bottom:4px;
+}
+
+.od-tag{
+  display:block; font-size:.62rem; font-weight:700;
+  color:var(--coral); background:var(--coral-l);
+  border:1px solid rgba(244,63,94,.15);
+  padding:1px 6px; border-radius:100px;
+}
+
+/* ============================================================
+   FORM ELEMENTS
+============================================================ */
+.field { margin-bottom:14px; }
+
+.field label{
+  display:block; font-size:.73rem; font-weight:600;
+  color:var(--slate); margin-bottom:5px; letter-spacing:.02em;
+}
+
+.field label .req{ color:var(--cobalt); margin-left:2px; }
+
+.field input,
+.field select,
+.field textarea {
+  width:100%; padding:10px 13px;
+  background:var(--fog); border:1.5px solid var(--fog-2);
+  border-radius:var(--r-md); color:var(--night);
+  font-family:'DM Sans',sans-serif; font-size:.88rem;
+  outline:none; -webkit-appearance:none;
+  transition:border-color var(--tf), background var(--tf), box-shadow var(--tf);
+}
+
+.field select{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238FA3C0' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 11px center;
+  padding-right:30px; cursor:pointer;
+}
+
+.field select option{ background:white; }
+.field textarea{ resize:vertical; min-height:72px; }
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus{
+  border-color:var(--cobalt); background:white;
+  box-shadow:0 0 0 3px rgba(74,124,247,.09);
+}
+
+.field input:disabled{ opacity:.45; cursor:not-allowed; }
+.field small{ font-size:.7rem; color:var(--mist); margin-top:4px; display:block; }
+
+.row-2{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+@media(max-width:500px){.row-2{grid-template-columns:1fr;}}
+
+/* ============================================================
+   BUTTONS
+============================================================ */
+.btn{
+  display:inline-flex; align-items:center;
+  justify-content:center; gap:6px;
+  padding:10px 18px; border:none;
+  border-radius:var(--r-md);
+  font-family:'DM Sans',sans-serif;
+  font-size:.86rem; font-weight:600;
+  cursor:pointer; transition:all var(--tf) var(--ease);
+}
+
+.btn:active{ transform:scale(.97); }
+
+.btn-primary{
+  width:100%; padding:13px;
+  background:linear-gradient(135deg,var(--cobalt),#2552CC);
+  color:white; font-size:.92rem;
+  box-shadow:0 4px 16px rgba(74,124,247,.28), 0 1px 4px rgba(74,124,247,.2);
+}
+
+.btn-primary:hover{
+  box-shadow:0 8px 24px rgba(74,124,247,.38);
+  transform:translateY(-1px);
+}
+
+.btn-primary:disabled{ opacity:.4; cursor:not-allowed; transform:none; box-shadow:none; }
+
+.btn-sm{ padding:7px 13px; font-size:.78rem; border-radius:var(--r-sm); }
+
+.btn-ghost{
+  background:transparent; border:1.5px solid var(--fog-2);
+  color:var(--slate);
+}
+.btn-ghost:hover{ border-color:var(--cobalt); color:var(--cobalt); background:var(--cobalt-l); }
+
+.btn-jade{
+  background:var(--jade-l); border:1.5px solid rgba(16,185,129,.2); color:var(--jade);
+}
+.btn-jade:hover{ background:rgba(16,185,129,.18); }
+
+.btn-amber{
+  background:var(--amber-l); border:1.5px solid rgba(245,158,11,.2); color:var(--amber);
+}
+.btn-amber:hover{ background:rgba(245,158,11,.18); }
+
+.btn-coral{
+  background:var(--coral-l); border:1.5px solid rgba(244,63,94,.2); color:var(--coral);
+}
+.btn-coral:hover{ background:rgba(244,63,94,.18); }
+
+.btn-grape{
+  background:var(--grape-l); border:1.5px solid rgba(139,92,246,.2); color:var(--grape);
+}
+.btn-grape:hover{ background:rgba(139,92,246,.18); }
+
+/* ============================================================
+   ALERT
+============================================================ */
+.alert{
+  display:none; padding:11px 14px;
+  border-radius:var(--r-md); font-size:.84rem;
+  margin-bottom:14px; border:1px solid; font-weight:500;
+  animation:pageIn .2s var(--ease);
+}
+
+.alert-ok { background:var(--jade-l); border-color:rgba(16,185,129,.25); color:#065F46; }
+.alert-err{ background:var(--coral-l); border-color:rgba(244,63,94,.25); color:#9F1239; }
+.alert-inf{ background:var(--cobalt-l); border-color:rgba(74,124,247,.25); color:#1E40AF; }
+
+/* ============================================================
+   TABLE
+============================================================ */
+.tbl-wrap{
+  overflow-x:auto; border-radius:var(--r-lg);
+  border:1px solid var(--fog-2); background:white;
+}
+
+table{ width:100%; border-collapse:collapse; font-size:.82rem; }
+thead{ background:var(--fog); border-bottom:1.5px solid var(--fog-2); }
+
+th{
+  padding:11px 14px; text-align:left;
+  font-size:.63rem; font-weight:700;
+  letter-spacing:.09em; text-transform:uppercase;
+  color:var(--mist); white-space:nowrap;
+}
+
+td{
+  padding:11px 14px; color:var(--slate);
+  border-bottom:1px solid var(--fog); vertical-align:middle;
+}
+
+td.b{ color:var(--night); font-weight:600; }
+td.m{ font-family:'JetBrains Mono',monospace; font-size:.76rem; }
+
+tbody tr{ transition:background var(--tf); }
+tbody tr:hover{ background:var(--fog); }
+tbody tr:last-child td{ border-bottom:none; }
+
+.s-pill{
+  display:inline-flex; align-items:center; gap:4px;
+  padding:2px 8px; border-radius:100px;
+  font-size:.65rem; font-weight:700; border:1px solid;
+}
+
+.s-pill::before{
+  content:''; width:4px; height:4px; border-radius:50%;
+}
+
+.sp-free  { background:var(--jade-l); border-color:rgba(16,185,129,.2); color:#065F46; }
+.sp-free::before{ background:var(--jade); }
+.sp-busy  { background:var(--amber-l); border-color:rgba(245,158,11,.2); color:#92400E; }
+.sp-busy::before{ background:var(--amber); }
+.sp-maint { background:var(--coral-l); border-color:rgba(244,63,94,.2); color:#9F1239; }
+.sp-maint::before{ background:var(--coral); }
+.sp-pend  { background:var(--grape-l); border-color:rgba(139,92,246,.2); color:#5B21B6; }
+.sp-pend::before{ background:var(--grape); }
+.sp-app   { background:var(--jade-l); border-color:rgba(16,185,129,.2); color:#065F46; }
+.sp-app::before{ background:var(--jade); }
+.sp-rej   { background:var(--coral-l); border-color:rgba(244,63,94,.2); color:#9F1239; }
+.sp-rej::before{ background:var(--coral); }
+
+/* ============================================================
+   MANAGEMENT CARD (Admin per-computer control)
+============================================================ */
+.mgmt-card{
+  background:var(--fog);
+  border:1px solid var(--fog-2);
+  border-radius:var(--r-md); padding:14px;
+  transition:border-color var(--tf);
+}
+
+.mgmt-card:hover{ border-color:rgba(74,124,247,.25); }
+
+.mgmt-id{
+  font-family:'JetBrains Mono',monospace;
+  font-size:.8rem; font-weight:600; color:var(--night);
+  margin-bottom:8px; display:flex; align-items:center; gap:6px;
+}
+
+.mgmt-grid-wrap{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(170px,1fr));
+  gap:10px;
+}
+
+/* ============================================================
+   APPROVAL ACTION BUTTONS
+============================================================ */
+.action-btns{ display:flex; gap:8px; flex-wrap:wrap; }
+
+/* ============================================================
+   MODAL
+============================================================ */
+.modal{
+  display:none; position:fixed; inset:0; z-index:300;
+  background:rgba(238,241,247,.72);
+  backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  align-items:center; justify-content:center;
+}
+
+.modal.show{ display:flex; animation:pageIn .2s var(--ease); }
+
+.modal-box{
+  background:var(--white); border-radius:var(--r-2xl);
+  box-shadow:var(--sh-lg); padding:34px;
+  width:100%; max-width:420px; margin:20px;
+  position:relative; animation:slideUp .26s var(--ease);
+}
+
+@keyframes slideUp{
+  from{opacity:0;transform:translateY(14px)}
+  to  {opacity:1;transform:translateY(0)}
+}
+
+.modal-box::before{
+  content:''; position:absolute; top:0; left:0; right:0; height:1px;
+  background:linear-gradient(90deg,rgba(255,255,255,1),rgba(255,255,255,.4) 60%,transparent);
+  border-radius:var(--r-2xl) var(--r-2xl) 0 0;
+}
+
+.modal-title{
+  font-family:'Plus Jakarta Sans',sans-serif;
+  font-size:1.05rem; font-weight:700;
+  color:var(--night); margin-bottom:22px;
+  display:flex; align-items:center; gap:10px;
+}
+
+.m-ico{
+  width:34px; height:34px; border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:1rem;
+}
+
+.modal-actions{ display:flex; flex-direction:column; gap:9px; margin-top:6px; }
+
+/* ============================================================
+   EMPTY STATE
+============================================================ */
+.empty{
+  padding:36px 20px; text-align:center;
+  color:var(--mist); font-size:.85rem;
+}
+
+.empty-ico{ font-size:2rem; opacity:.35; margin-bottom:8px; display:block; }
+
+/* ============================================================
+   DIVIDER
+============================================================ */
+.hr{ height:1px; background:var(--fog); margin:16px 0; }
+
+/* ============================================================
+   SPINNER
+============================================================ */
+@keyframes spin{ to{transform:rotate(360deg)} }
+
+.spin{
+  width:14px; height:14px;
+  border:2px solid rgba(255,255,255,.3);
+  border-top-color:white; border-radius:50%;
+  animation:spin .7s linear infinite;
+  display:inline-block;
+}
+
+/* ============================================================
+   SCROLLBAR
+============================================================ */
+::-webkit-scrollbar{ width:5px; height:5px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:rgba(26,43,74,.12); border-radius:100px; }
+::-webkit-scrollbar-thumb:hover{ background:rgba(26,43,74,.22); }
+
+/* ============================================================
+   v2 — การจองตามช่วงวันที่ (หน้าแรกบอกแค่ ยืมได้/เต็ม)
+============================================================ */
+.main-narrow { max-width: 760px; margin: 0 auto; }
+.dim { color: var(--mist); font-size: .76rem; }
+.sp-ret { background: var(--fog); border-color: var(--fog-2); color: var(--mist); }
+.sp-ret::before { background: var(--mist); }
+
+/* หน้าแรก: สถานะการยืมได้ */
+.hero { text-align: center; padding: 44px 28px 36px; }
+.hero-badge {
+  width: 72px; height: 72px; border-radius: 22px; margin: 0 auto 18px;
+  display: flex; align-items: center; justify-content: center; font-size: 2rem;
+}
+.hero-badge.ok     { background: var(--jade-l);  box-shadow: 0 6px 22px rgba(16,185,129,.22); }
+.hero-badge.full   { background: var(--coral-l); box-shadow: 0 6px 22px rgba(244,63,94,.18); }
+.hero-badge.closed { background: var(--amber-l); box-shadow: 0 6px 22px rgba(245,158,11,.18); }
+.hero-title {
+  font-family: 'Plus Jakarta Sans','DM Sans',sans-serif;
+  font-size: 2.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15;
+}
+.hero-title.ok     { color: var(--jade); }
+.hero-title.full   { color: var(--coral); }
+.hero-title.closed { color: var(--amber); }
+.hero-sub  { margin-top: 10px; font-size: .92rem; color: var(--slate); line-height: 1.7; }
+.hero-date {
+  display: inline-block; margin-top: 14px; padding: 10px 20px; border-radius: 100px;
+  background: var(--coral-l); color: #9F1239; font-weight: 600; font-size: 1rem;
+  border: 1px solid rgba(244,63,94,.18);
+}
+.hero-actions { margin-top: 26px; }
+
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.step { background: var(--fog); border-radius: var(--r-md); padding: 14px; }
+.step-n {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--cobalt-l); color: var(--cobalt);
+  font-weight: 700; font-size: .78rem; display: flex; align-items: center; justify-content: center; margin-bottom: 8px;
+}
+.step b { display: block; font-size: .86rem; color: var(--night); margin-bottom: 3px; }
+.step span { font-size: .76rem; color: var(--slate); line-height: 1.5; }
+@media (max-width: 640px) { .steps { grid-template-columns: 1fr; } .hero-title { font-size: 2.1rem; } }
+
+/* ฟอร์ม: แผงตรวจช่วงวันที่ */
+.rp-idle { padding: 12px 14px; border-radius: var(--r-md); background: var(--fog); color: var(--mist); font-size: .8rem; margin-bottom: 16px; }
+.rp { padding: 14px 16px; border-radius: var(--r-md); margin-bottom: 16px; font-size: .86rem; line-height: 1.6; border: 1px solid; }
+.rp b { display: block; margin-bottom: 3px; }
+.rp-ok   { background: var(--jade-l);  border-color: rgba(16,185,129,.25); color: #065F46; }
+.rp-full { background: var(--coral-l); border-color: rgba(244,63,94,.22);  color: #9F1239; }
+.rp-warn { background: var(--amber-l); border-color: rgba(245,158,11,.28); color: #92400E; }
+.form-note { margin-top: 16px; padding: 12px; background: var(--fog); border-radius: var(--r-md); }
+.form-note-title { font-size: .7rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mist); margin-bottom: 8px; }
+.form-note li { list-style: none; font-size: .75rem; color: var(--mist); padding: 3px 0; }
+
+/* Admin: จัดการยืม */
+.manage-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+.manage-cols  { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .manage-stats { grid-template-columns: repeat(2, 1fr); } .manage-cols { grid-template-columns: 1fr; } }
+.req-card { background: var(--amber-l); border: 1px solid rgba(245,158,11,.2); border-radius: var(--r-lg); padding: 14px; margin-bottom: 10px; }
+.req-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.req-name { font-weight: 700; font-size: .92rem; color: var(--night); }
+.req-sub  { font-size: .74rem; color: var(--slate); word-break: break-all; }
+.req-row  { font-size: .8rem; color: var(--slate); margin-bottom: 3px; }
+.req-row.dim { color: var(--mist); font-size: .72rem; }
+.req-actions { display: flex; gap: 8px; }
+.no-free { padding: 10px 12px; border-radius: var(--r-md); background: var(--coral-l); color: #9F1239; font-size: .8rem; border: 1px solid rgba(244,63,94,.18); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.nav-badge {
+  position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 100px;
+  background: var(--coral); color: #fff; font-size: .62rem; font-weight: 700; display: flex; align-items: center; justify-content: center;
+}
+.tnav { position: relative; }
+
+/* Admin: เครื่อง */
+.bk-box { background: var(--white); border: 1px solid var(--fog-2); border-radius: var(--r-md); padding: 8px 10px; }
+.bk-line { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; color: var(--slate); padding: 3px 0; border-bottom: 1px dashed var(--fog-2); }
+.bk-line:last-child { border-bottom: none; }
+.bk-line b { color: var(--night); font-weight: 600; }
+.mgmt-id { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+
+/* Toast */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 400;
+  max-width: min(92vw, 520px); padding: 12px 18px; border-radius: var(--r-md); font-size: .86rem; font-weight: 500;
+  box-shadow: var(--sh-lg); transition: all .25s var(--ease); background: var(--night); color: #fff;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast-err { background: #9F1239; }
+.toast-ok  { background: #065F46; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <div class="realtime-indicator">
-                <div class="realtime-dot"></div>
-                <span>Real-time Sync</span>
-            </div>
-            <h1>💻 ระบบยืมคืนคอมพิวเตอร์พกพา</h1>
-            <p>จัดการและติดตามสถานะคอมพิวเตอร์พกพาแบบอัตโนมัติ - มหาวิทยาลัยสงขลานครินทร์</p>
-            <div class="user-info" id="userInfo" style="display: none;">
-                <span id="userEmail"></span>
-                <button onclick="logout()">ออกจากระบบ</button>
-            </div>
+
+<!-- Browser Chrome Frame -->
+<div class="browser-chrome">
+  <div class="chrome-dots">
+    <div class="chrome-dot"></div>
+    <div class="chrome-dot"></div>
+    <div class="chrome-dot"></div>
+  </div>
+  <div class="chrome-url">
+    <span style="opacity:.5;font-size:11px">🔒</span>
+    <span class="chrome-url-host">psu.ac.th</span>
+    <span style="color:var(--mist)">/asset-hub/laptop-borrowing</span>
+  </div>
+</div>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="t-logo">
+    <div class="t-logo-mark">💻</div>
+    <div class="t-logo-text">
+      <div class="t-logo-name">PSU Asset Hub</div>
+      <div class="t-logo-sub">ระบบยืมคอมพิวเตอร์</div>
+    </div>
+  </div>
+
+  <nav class="t-nav">
+    <button class="tnav active" id="tnav-status" onclick="showPage('status', this)">สถานะ</button>
+    <button class="tnav" id="tnav-booking" onclick="showPage('booking', this)">ขอยืม</button>
+    <button class="tnav" id="tnav-manage" style="display:none" onclick="showPage('manage', this)">จัดการยืม<span class="nav-badge" id="badge-pending" style="display:none">0</span></button>
+    <button class="tnav" id="tnav-machines" style="display:none" onclick="showPage('machines', this)">เครื่อง</button>
+    <button class="tnav" id="tnav-logs" style="display:none" onclick="showPage('logs', this)">บันทึก</button>
+    <button class="tnav" id="tnav-permission" style="display:none" onclick="showPage('permission', this)">สิทธิ์</button>
+  </nav>
+
+  <div class="t-right">
+    <div class="user-chip" id="userInfo">
+      <div class="chip-av">A</div>
+      <span id="userEmail" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem"></span>
+      <button class="chip-out" onclick="logout()">ออกจากระบบ</button>
+    </div>
+    <button class="login-btn" id="loginBtn" onclick="openLogin()">เข้าสู่ระบบ</button>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- ========================
+       หน้าแรก (สาธารณะ): แสดงแค่ ยืมได้ / เครื่องหมด
+  ========================= -->
+  <div id="page-status" class="page active">
+    <div class="main-narrow">
+      <div class="card hero" id="availability">
+        <div class="empty"><span class="empty-ico">⏳</span>กำลังตรวจสอบ...</div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="s-head"><div class="s-title"><div class="s-ico c-i">📋</div>ขั้นตอนการยืม</div></div>
+        <div class="steps">
+          <div class="step"><div class="step-n">1</div><b>เลือกช่วงวันที่</b><span>ระบบตรวจให้ทันทีว่าช่วงนั้นยืมได้หรือไม่ ไม่ต้องยื่นล่วงหน้า</span></div>
+          <div class="step"><div class="step-n">2</div><b>ส่งคำขอ</b><span>กรอกข้อมูลผู้ยืม ผู้ดูแลจะได้รับแจ้ง</span></div>
+          <div class="step"><div class="step-n">3</div><b>รับอีเมลแจ้งผล</b><span>เมื่ออนุมัติ จะระบุเครื่องที่ท่านได้รับ</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================
+       ขอยืม
+  ========================= -->
+  <div id="page-booking" class="page">
+    <div class="main-narrow">
+      <div class="card">
+        <div class="s-head">
+          <div class="s-title"><div class="s-ico c-i">📝</div>แบบฟอร์มขอยืม</div>
         </div>
 
-        <div class="nav-tabs" id="navTabs">
-            <button class="nav-tab active" onclick="showPage('status')">📊 สถานะคอมพิวเตอร์</button>
-            <button class="nav-tab" onclick="showPage('booking')">➕ การจองคอมพิวเตอร์</button>
-            <button class="nav-tab disabled" id="tabPermission" onclick="showPage('permission')">🔐 การจัดการสิทธิ์</button>
-            <button class="nav-tab disabled" id="tabManagement" onclick="showPage('management')">⚙️ การจัดการคอมพิวเตอร์</button>
-            <button class="nav-tab disabled" id="tabLogs" onclick="showPage('logs')">📝 Log การยืม</button>
+        <div class="alert" id="bookingAlert"></div>
+
+        <form id="bookingForm" onsubmit="submitBooking(event)">
+
+          <div class="row-2">
+            <div class="field">
+              <label for="startDate">วันที่เริ่มยืม <span class="req">*</span></label>
+              <input type="date" id="startDate" required>
+            </div>
+            <div class="field">
+              <label for="endDate">วันที่คืน <span class="req">*</span></label>
+              <input type="date" id="endDate" required>
+            </div>
+          </div>
+
+          <div id="rangePanel" aria-live="polite"><div class="rp-idle">กำลังโหลดข้อมูล...</div></div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="borrowerName">ชื่อ-นามสกุล <span class="req">*</span></label>
+              <input type="text" id="borrowerName" required placeholder="นายสมชาย ใจดี">
+            </div>
+            <div class="field">
+              <label for="borrowerEmail">อีเมล PSU <span class="req">*</span></label>
+              <input type="email" id="borrowerEmail" required placeholder="somchai@psu.ac.th">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="borrowerType">ประเภทผู้ยืม <span class="req">*</span></label>
+            <select id="borrowerType" required onchange="toggleStudentFields()">
+              <option value="">— เลือก —</option>
+              <option value="student">นักศึกษา</option>
+              <option value="teacher">อาจารย์</option>
+              <option value="staff">บุคลากร</option>
+            </select>
+          </div>
+
+          <div id="studentFields" style="display:none">
+            <div class="row-2">
+              <div class="field">
+                <label for="studentId">รหัสนักศึกษา</label>
+                <input type="text" id="studentId" placeholder="6710000000">
+              </div>
+              <div class="field">
+                <label for="department">สาขา/คณะ</label>
+                <input type="text" id="department" placeholder="วิทยาการคอมพิวเตอร์">
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="purpose">วัตถุประสงค์ <span class="req">*</span></label>
+            <input type="text" id="purpose" required placeholder="เช่น ทำรายงาน, เรียน Online, งานวิจัย">
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="borrowSubmitBtn">ส่งคำขอยืม</button>
+        </form>
+
+        <div class="form-note">
+          <div class="form-note-title">หมายเหตุ</div>
+          <ul style="padding:0">
+            <li>— ผู้ดูแลระบบจะเป็นผู้มอบหมายเครื่องให้เมื่ออนุมัติ</li>
+            <li>— ระบบจะส่งอีเมลยืนยันและแจ้งผลการอนุมัติ</li>
+            <li>— ติดต่อ: suttipong.p@psu.ac.th | 9608</li>
+          </ul>
         </div>
+      </div>
+    </div>
+  </div>
 
-        <div class="content">
-            <!-- หน้าที่ 1: สถานะคอมพิวเตอร์ -->
-            <div id="page-status" class="page active">
-                <div class="status-summary">
-                    <div class="summary-card available">
-                        <div class="count" id="count-available">0</div>
-                        <div class="label">✅ ว่าง</div>
-                    </div>
-                    <div class="summary-card borrowed">
-                        <div class="count" id="count-borrowed">0</div>
-                        <div class="label">🔴 ไม่ว่าง</div>
-                    </div>
-                    <div class="summary-card maintenance">
-                        <div class="count" id="count-maintenance">0</div>
-                        <div class="label">⚠️ ชำรุด/รอซ่อม</div>
-                    </div>
-                </div>
-
-                <div class="computers-grid" id="computers-grid"></div>
-            </div>
-
-            <!-- หน้าที่ 2: การจองคอมพิวเตอร์ -->
-            <div id="page-booking" class="page">
-                <div class="booking-form">
-                    <h2 style="text-align: center; color: #2d3748; margin-bottom: 30px;">📝 แบบฟอร์มการจองคอมพิวเตอร์</h2>
-                    
-                    <div id="bookingAlert" style="display: none;"></div>
-                    
-                    <form id="bookingForm" onsubmit="submitBooking(event)">
-                        <div class="form-group">
-                            <label>ชื่อ-นามสกุลผู้จอง <span class="required">*</span></label>
-                            <input type="text" id="borrowerName" required>
-                        </div>
-
-                        <div class="form-group">
-                            <label>รหัสคอมพิวเตอร์ <span class="required">*</span></label>
-                            <select id="computerId" required>
-                                <option value="">-- เลือกคอมพิวเตอร์ --</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label>สถานะผู้จอง <span class="required">*</span></label>
-                            <select id="borrowerType" required onchange="updateBorrowerTypeField()">
-                                <option value="">-- เลือกสถานะ --</option>
-                                <option value="student">นักศึกษา</option>
-                                <option value="teacher">อาจารย์</option>
-                                <option value="staff">บุคลากร</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group" id="studentIdGroup" style="display: none;">
-                            <label>รหัสนักศึกษา <span class="required">*</span></label>
-                            <input type="text" id="studentId">
-                        </div>
-
-                        <div class="form-group" id="departmentGroup" style="display: none;">
-                            <label>สังกัด <span class="required">*</span></label>
-                            <input type="text" id="department">
-                        </div>
-
-                        <div class="form-group">
-                            <label>วันที่เริ่มต้นยืม <span class="required">*</span></label>
-                            <input type="date" id="startDate" required onchange="validateDates()">
-                            <small style="color: #718096;">ต้องยืมล่วงหน้าอย่างน้อย 3 วัน</small>
-                        </div>
-
-                        <div class="form-group">
-                            <label>วันที่คืน <span class="required">*</span></label>
-                            <input type="date" id="endDate" required onchange="validateDates()">
-                            <small style="color: #718096;">รวมแล้วไม่เกิน 14 วัน</small>
-                        </div>
-
-                        <div class="form-group">
-                            <label>อีเมลของผู้ยืม <span class="required">*</span></label>
-                            <input type="email" id="borrowerEmail" required>
-                        </div>
-
-                        <div class="form-group">
-                            <label>วัตถุประสงค์การยืม <span class="required">*</span></label>
-                            <textarea id="purpose" required></textarea>
-                        </div>
-
-                        <button type="submit" class="btn-primary" id="submitBtn">✅ ยืนยันส่งคำขอยืมคอมพิวเตอร์</button>
-                    </form>
-
-                    <div class="note-section">
-                        <h3>📌 หมายเหตุ</h3>
-                        <ul>
-                            <li>ผู้ยืมต้องยืมล่วงหน้าอย่างน้อย 3 วัน นับจากวันที่ประสงค์จะยืม</li>
-                            <li>การยืม 1 ครั้งรวมแล้วไม่เกิน 14 วัน</li>
-                            <li>กรณีมีปัญหาในการใช้ระบบให้ติดต่อ นายสุทธิพงศ์ ปริญญาศิริ suttipong.p@psu.ac.th 9608</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-
-            <!-- หน้าที่ 3: การจัดการสิทธิ์ -->
-            <div id="page-permission" class="page">
-                <div class="permission-form">
-                    <h2 style="text-align: center; color: #2d3748; margin-bottom: 30px;">🔐 การจัดการสิทธิ์</h2>
-
-                    <div class="permission-card">
-                        <h3>👤 ผู้อนุมัติ</h3>
-                        <div class="form-group">
-                            <label>อีเมลผู้อนุมัติ <span class="required">*</span></label>
-                            <input type="email" id="approverEmail" onchange="savePermissions()">
-                        </div>
-                    </div>
-
-                    <div class="permission-card">
-                        <h3>👨‍💼 ผู้ดูแลระบบ</h3>
-                        <div class="form-group">
-                            <label>อีเมลผู้ดูแลระบบ</label>
-                            <input type="email" value="suttipong.p@psu.ac.th" disabled>
-                        </div>
-                    </div>
-
-                    <div class="permission-card">
-                        <h3>👥 ผู้ดูแลระบบเสริม</h3>
-                        <div class="form-group">
-                            <label>อีเมลผู้ดูแลระบบเสริม (ไม่บังคับ)</label>
-                            <input type="email" id="assistantAdminEmail" onchange="savePermissions()">
-                        </div>
-                    </div>
-
-                    <div class="alert alert-info">
-                        <strong>ℹ️ หมายเหตุ:</strong> ผู้อนุมัติ ผู้ดูแลระบบ และผู้ดูแลระบบเสริม สามารถเข้าถึงทุกหน้าของระบบ<br>
-                        รหัสผ่านเริ่มต้น: 123456789
-                    </div>
-                </div>
-            </div>
-
-            <!-- หน้าที่ 4: การจัดการคอมพิวเตอร์ -->
-            <div id="page-management" class="page">
-                <h2 style="text-align: center; color: #2d3748; margin-bottom: 30px;">⚙️ การจัดการคอมพิวเตอร์ทั้งหมด</h2>
-                <div class="management-grid" id="management-grid"></div>
-            </div>
-
-            <!-- หน้าที่ 5: Log การยืม -->
-            <div id="page-logs" class="page">
-                <h2 style="text-align: center; color: #2d3748; margin-bottom: 30px;">📝 Log การยืมและผลการพิจารณา</h2>
-                <div class="log-table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>วันที่ยืนคำขอ</th>
-                                <th>ผู้ยืม</th>
-                                <th>รหัสคอมพิวเตอร์</th>
-                                <th>วันที่เริ่มยืม</th>
-                                <th>วันที่คืน</th>
-                                <th>สถานะ</th>
-                                <th>ผู้อนุมัติ</th>
-                                <th>วันที่พิจารณา</th>
-                                <th>การดำเนินการ</th>
-                            </tr>
-                        </thead>
-                        <tbody id="logs-tbody"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+  <!-- ========================
+       Admin: จัดการยืม
+  ========================= -->
+  <div id="page-manage" class="page">
+    <div class="manage-stats">
+      <div class="card stat-card"><div class="stat-ico j-i">✅</div><div class="stat-eye">Free today</div><div class="stat-val j-v" id="st-free">—</div><div class="stat-lbl">เครื่องว่างวันนี้</div><div class="stat-bar"><div class="bar-fill" style="background:var(--jade)" id="bar-free"></div></div></div>
+      <div class="card stat-card"><div class="stat-ico g-i">⏳</div><div class="stat-eye">Pending</div><div class="stat-val g-v" id="st-pending">—</div><div class="stat-lbl">รออนุมัติ</div><div class="stat-bar"><div class="bar-fill" style="background:var(--grape)" id="bar-pending"></div></div></div>
+      <div class="card stat-card"><div class="stat-ico a-i">📤</div><div class="stat-eye">On loan</div><div class="stat-val a-v" id="st-active">—</div><div class="stat-lbl">กำลังยืมอยู่</div><div class="stat-bar"><div class="bar-fill" style="background:var(--amber)" id="bar-active"></div></div></div>
+      <div class="card stat-card"><div class="stat-ico r-i">⚠️</div><div class="stat-eye">Overdue</div><div class="stat-val r-v" id="st-overdue">—</div><div class="stat-lbl">เกินกำหนดคืน</div><div class="stat-bar"><div class="bar-fill" style="background:var(--coral)" id="bar-overdue"></div></div></div>
     </div>
 
-    <!-- Login Modal -->
-    <div id="loginModal" class="modal">
-        <div class="modal-content">
-            <h2>🔐 เข้าสู่ระบบ</h2>
-            <form onsubmit="login(event)">
-                <div class="form-group">
-                    <label>อีเมล</label>
-                    <input type="email" id="loginEmail" required>
-                </div>
-                <div class="form-group">
-                    <label>รหัสผ่าน</label>
-                    <input type="password" id="loginPassword" required>
-                </div>
-                <button type="submit" class="btn-primary">เข้าสู่ระบบ</button>
-                <button type="button" class="btn-primary" onclick="closeLoginModal()" style="margin-top: 10px; background: #cbd5e0;">ยกเลิก</button>
-            </form>
+    <div class="manage-cols">
+      <div class="card">
+        <div class="s-head">
+          <div class="s-title"><div class="s-ico g-i">⏳</div>คำขอรออนุมัติ</div>
+          <span class="pill g-v" style="border-color:rgba(139,92,246,.2);background:var(--grape-l)" id="pend-pill">0 รายการ</span>
         </div>
-    </div>
+        <div id="pendingList"></div>
+      </div>
 
-    <script type="module" src="app.js"></script>
+      <div class="card">
+        <div class="s-head">
+          <div class="s-title"><div class="s-ico a-i">📤</div>กำลังยืม / จองไว้</div>
+          <span class="pill a-v" style="border-color:rgba(245,158,11,.2);background:var(--amber-l)" id="loan-pill">0 รายการ</span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>เครื่อง</th><th>ผู้ยืม</th><th>ช่วงที่ยืม</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
+            <tbody id="loans-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================
+       Admin: เครื่อง
+  ========================= -->
+  <div id="page-machines" class="page">
+    <div class="card">
+      <div class="s-head" style="margin-bottom:18px">
+        <div class="s-title"><div class="s-ico a-i">⚙️</div>จัดการเครื่องและตารางการจอง</div>
+        <button class="btn btn-ghost btn-sm" onclick="syncOccupancy()" title="นำเข้ารายการที่อนุมัติไว้ในระบบเดิม">นำเข้ารายการเดิม</button>
+      </div>
+      <div class="mgmt-grid-wrap" id="machine-grid">
+        <div class="empty"><span class="empty-ico">⚙️</span>กำลังโหลด...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================
+       Admin: บันทึก
+  ========================= -->
+  <div id="page-logs" class="page">
+    <div class="card">
+      <div class="s-head" style="margin-bottom:18px">
+        <div class="s-title"><div class="s-ico c-i">📜</div>Log การยืมและผลการพิจารณา</div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>วันที่ยื่นคำขอ</th><th>ผู้ยืม</th><th>ประเภท</th><th>เครื่อง</th>
+              <th>วันที่ยืม</th><th>วันคืน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>วันที่พิจารณา</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody"><tr><td colspan="9" class="empty">ยังไม่มีข้อมูล</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================
+       Admin: สิทธิ์
+  ========================= -->
+  <div id="page-permission" class="page">
+    <div class="main-narrow">
+      <div class="card">
+        <div class="s-title" style="margin-bottom:20px"><div class="s-ico g-i">👤</div>ตั้งค่าผู้อนุมัติ</div>
+        <div class="alert" id="permAlert"></div>
+        <div class="field">
+          <label for="approverEmail">✅ ผู้อนุมัติ (Approver)</label>
+          <input type="email" id="approverEmail" placeholder="approver@psu.ac.th" onchange="savePermissions()">
+          <small>อีเมลที่จะรับแจ้งเมื่อมีคำขอยืมใหม่</small>
+        </div>
+        <div class="field">
+          <label>👨‍💼 ผู้ดูแลระบบ (Admin)</label>
+          <input type="email" value="suttipong.p@psu.ac.th" disabled>
+        </div>
+        <div class="field">
+          <label for="assistantAdminEmail">👥 ผู้ดูแลระบบเสริม</label>
+          <input type="email" id="assistantAdminEmail" placeholder="(ไม่บังคับ)" onchange="savePermissions()">
+        </div>
+        <button class="btn btn-primary" onclick="savePermissions()">บันทึกการตั้งค่า</button>
+        <div class="form-note">
+          <div class="form-note-title">หมายเหตุ</div>
+          <ul style="padding:0"><li>— ผู้อนุมัติ, Admin และ Admin เสริม เข้าถึงหน้าจัดการทั้งหมดได้</li></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<!-- Login Modal -->
+<div id="loginModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-title"><div class="m-ico c-i">🔐</div>เข้าสู่ระบบ Admin</div>
+    <form onsubmit="login(event)">
+      <div class="field"><label for="loginEmail">อีเมล</label><input type="email" id="loginEmail" required placeholder="admin@psu.ac.th"></div>
+      <div class="field"><label for="loginPassword">รหัสผ่าน</label><input type="password" id="loginPassword" required placeholder="••••••••"></div>
+      <div class="modal-actions">
+        <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
+        <button type="button" class="btn btn-ghost" onclick="closeModal('loginModal')">ยกเลิก</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Extend Modal -->
+<div id="extendModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-title"><div class="m-ico c-i">🔁</div>ต่อวันยืม</div>
+    <div id="extendInfo" style="font-size:.86rem;color:var(--slate);line-height:1.7;margin-bottom:14px"></div>
+    <div class="field">
+      <label for="extendDate">วันคืนใหม่</label>
+      <input type="date" id="extendDate">
+      <small id="extendHint"></small>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-primary" onclick="confirmExtend()">ยืนยันต่อวันยืม</button>
+      <button type="button" class="btn btn-ghost" onclick="closeModal('extendModal')">ยกเลิก</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+import { getDatabase, ref, set, push, onValue, update } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+
+// ── CONFIGURATION ──────────────────────────────
+// ใส่ค่าจริงของโปรเจกต์ (ใช้ชุดเดียวกับไฟล์เดิมที่ใช้งานอยู่)
+const firebaseConfig = {
+  apiKey:            "YOUR_API_KEY",
+  authDomain:        "YOUR_PROJECT_ID.firebaseapp.com",
+  databaseURL:       "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
+  projectId:         "YOUR_PROJECT_ID",
+  storageBucket:     "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+  appId:             "YOUR_APP_ID"
+};
+
+const EMAILJS_PUBLIC_KEY      = 'YOUR_PUBLIC_KEY';
+const EMAILJS_SERVICE_ID      = 'YOUR_SERVICE_ID';
+const EMAILJS_TMPL_BORROWER   = 'YOUR_TEMPLATE_ID_BORROWER';
+const EMAILJS_TMPL_APPROVER   = 'YOUR_TEMPLATE_ID_APPROVER';
+const SYSTEM_URL = 'https://arrvalonche13.github.io/laptop-borrowing-system/';
+const ADMIN_PASSWORD = '123456789';
+
+/* <<AVAIL-CORE>> ──────────────────────────────────────────────
+   ตรรกะ "ว่าง/ไม่ว่าง ตามช่วงวันที่" (ฟังก์ชันล้วน ไม่แตะ DOM/Firebase)
+   ข้อมูลที่ใช้:
+     computers = [{id, status}]            status 'maintenance' = ใช้ไม่ได้ ที่เหลือถือว่าใช้ได้
+     occupancy = {computerId:{logId:{start,end}}}   (วันที่รูปแบบ 'YYYY-MM-DD', นับรวมวันสุดท้าย)
+   กติกา:
+     - เครื่องหนึ่งมีได้หลายช่วง ตราบใดที่ไม่ทับกัน → ยืมเหลื่อม/ยืมต่อกัน (เริ่มวันถัดจากวันคืน) ได้
+     - ถ้าเลยกำหนดคืนแต่ยังไม่รับคืน ถือว่าเครื่องยังอยู่กับผู้ยืมจนถึง "วันนี้"
+   ────────────────────────────────────────────────────────── */
+const DAY_MS = 86400000;
+const SEARCH_HORIZON_DAYS = 366;
+const CONTINUATION_GAP_DAYS = 3;   // ผู้ยืมคนเดิมยื่นต่อภายใน 3 วันหลังวันคืนเดิม ถือเป็นการยืมต่อ
+
+function ymd(d) {
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function todayYMD() { return ymd(new Date()); }
+function parseYMD(s) { const p = s.split('-').map(Number); return new Date(Date.UTC(p[0], p[1]-1, p[2])); }
+function addDays(s, n) { const d = parseYMD(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
+function diffDays(a, b) { return Math.round((parseYMD(b) - parseYMD(a)) / DAY_MS); }
+function overlaps(aS, aE, bS, bE) { return aS <= bE && bS <= aE; }
+function isUsable(c) { return !!c && c.status !== 'maintenance'; }
+
+function busyRanges(occupancy, computerId, today, excludeLogId) {
+  const node = (occupancy && occupancy[computerId]) || {};
+  const out = [];
+  Object.keys(node).forEach(function (logId) {
+    const r = node[logId];
+    if (logId === excludeLogId || !r || !r.start || !r.end) return;
+    out.push({ logId: logId, start: r.start, end: r.end < today ? today : r.end });
+  });
+  return out;
+}
+function isMachineFree(occupancy, computerId, start, end, today, excludeLogId) {
+  return !busyRanges(occupancy, computerId, today, excludeLogId)
+    .some(function (r) { return overlaps(start, end, r.start, r.end); });
+}
+function freeMachines(computers, occupancy, start, end, today, excludeLogId) {
+  return computers.filter(isUsable).filter(function (c) {
+    return isMachineFree(occupancy, c.id, start, end, today, excludeLogId);
+  });
+}
+// วันเริ่มแรกที่ (>= from) ซึ่งมีเครื่องว่างตลอดช่วงยาว lengthDays วัน
+function findNextWindow(computers, occupancy, from, lengthDays, today) {
+  if (!computers.some(isUsable)) return null;
+  for (let i = 0; i <= SEARCH_HORIZON_DAYS; i++) {
+    const s = addDays(from, i);
+    if (freeMachines(computers, occupancy, s, addDays(s, lengthDays - 1), today).length) return s;
+  }
+  return null;
+}
+function homeStatus(computers, occupancy, today) {
+  if (!computers.some(isUsable)) return { state: 'closed' };
+  if (freeMachines(computers, occupancy, today, today, today).length) return { state: 'ok' };
+  return { state: 'full', nextDate: findNextWindow(computers, occupancy, today, 1, today) };
+}
+function rangeStatus(computers, occupancy, start, end, today) {
+  if (freeMachines(computers, occupancy, start, end, today).length) return { ok: true };
+  const len = diffDays(start, end) + 1;
+  const ns = findNextWindow(computers, occupancy, start, len, today);
+  return { ok: false, nextStart: ns, nextEnd: ns ? addDays(ns, len - 1) : null };
+}
+// ขยายวันคืนได้ถึงวันไหน (null = ไม่มีใครจองต่อ ไม่จำกัด)
+function maxExtendEnd(occupancy, computerId, logId, currentEnd, today) {
+  const later = busyRanges(occupancy, computerId, today, logId)
+    .filter(function (r) { return r.start > currentEnd; })
+    .map(function (r) { return r.start; }).sort();
+  return later.length ? addDays(later[0], -1) : null;
+}
+// เครื่องที่ผู้ยืมคนเดิม (อีเมลเดียวกัน) ถืออยู่และเพิ่งครบกำหนดก่อนช่วงที่ขอใหม่ → แนะนำให้ใช้เครื่องเดิมต่อ
+function continuationMachineId(logs, log) {
+  const email = String(log.borrowerEmail || '').trim().toLowerCase();
+  if (!email) return null;
+  const hit = logs.filter(function (l) {
+    if (l.status !== 'approved' || !l.computerId) return false;
+    if (String(l.borrowerEmail || '').trim().toLowerCase() !== email) return false;
+    const gap = diffDays(l.endDate, log.startDate);
+    return gap >= 1 && gap <= CONTINUATION_GAP_DAYS;
+  }).sort(function (a, b) { return a.endDate < b.endDate ? 1 : -1; });
+  return hit.length ? hit[0].computerId : null;
+}
+function validateRange(start, end, today) {
+  if (!start || !end) return 'กรุณาเลือกวันที่เริ่มยืมและวันที่คืน';
+  if (start < today) return 'วันที่เริ่มยืมต้องไม่ใช่วันที่ผ่านมาแล้ว';
+  if (end < start) return 'วันที่คืนต้องไม่ก่อนวันที่เริ่มยืม';
+  return null;
+}
+/* <</AVAIL-CORE>> */
+
+// ── INIT ───────────────────────────────────────
+const app = initializeApp(firebaseConfig);
+const db  = getDatabase(app);
+emailjs.init(EMAILJS_PUBLIC_KEY);
+
+// ── STATE ──────────────────────────────────────
+let computers   = [];                 // [{id,status,note}]
+let occupancy   = {};                 // {computerId:{logId:{start,end}}}  (ไม่มีข้อมูลส่วนบุคคล → ผู้ใช้ทั่วไปอ่านได้)
+let permissions = { approver:'', admin:'suttipong.p@psu.ac.th', assistantAdmin:'' };
+let logs        = [];                 // โหลดเฉพาะหลัง Admin เข้าสู่ระบบ
+let currentUser = null;
+let logsUnsub   = null;
+let seeded      = false;
+const loaded    = { computers:false, occupancy:false };
+const assignChoice = {};              // จำเครื่องที่ Admin เลือกไว้ แม้หน้าจอรีเฟรชตามข้อมูลสด
+let extendTarget = null;
+
+const computersRef   = ref(db, 'computers');
+const occupancyRef   = ref(db, 'occupancy');
+const permissionsRef = ref(db, 'permissions');
+const logsRef        = ref(db, 'logs');
+
+const TYPE_LABEL = { student:'นักศึกษา', teacher:'อาจารย์', staff:'บุคลากร' };
+
+// ── UTILITIES ──────────────────────────────────
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function fmtDay(v, long) {
+  if (!v) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  const d = m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v);
+  return d.toLocaleDateString('th-TH', long
+    ? { weekday:'short', day:'numeric', month:'short', year:'numeric' }
+    : { day:'numeric', month:'short', year:'2-digit' });
+}
+function fmtTS(v) { return v ? new Date(v).toLocaleString('th-TH', { dateStyle:'medium', timeStyle:'short' }) : '—'; }
+function setText(id, val) { const el = $(id); if (el) el.textContent = val; }
+function setStyle(id, prop, val) { const el = $(id); if (el) el.style[prop] = val; }
+
+function showAlert(id, type, msg) {
+  const el = $(id); if (!el) return;
+  el.className = 'alert alert-' + type;
+  el.style.display = 'block';
+  el.textContent = msg;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = 'none', 6000);
+}
+function toast(msg, type) {
+  const el = $('toast'); if (!el) return;
+  el.className = 'toast show toast-' + (type || 'ok');
+  el.textContent = msg;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.className = 'toast', 5500);
+}
+
+// ── FIREBASE LISTENERS ─────────────────────────
+onValue(computersRef, snap => {
+  const data = snap.val();
+  if (data) {
+    computers = Object.keys(data)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric:true }))
+      .map(k => ({ id:k, ...data[k] }));
+  } else if (!seeded) {
+    seeded = true;
+    initDefaultComputers();
+  }
+  loaded.computers = true;
+  renderAll();
+});
+
+onValue(occupancyRef, snap => {
+  occupancy = snap.val() || {};
+  loaded.occupancy = true;
+  renderAll();
+});
+
+onValue(permissionsRef, snap => {
+  const data = snap.val();
+  if (data) {
+    permissions = data;
+    const ae = $('approverEmail'), aa = $('assistantAdminEmail');
+    if (ae) ae.value = permissions.approver || '';
+    if (aa) aa.value = permissions.assistantAdmin || '';
+  }
+});
+
+function startLogs() {
+  if (logsUnsub) return;
+  logsUnsub = onValue(logsRef, snap => {
+    const data = snap.val();
+    logs = data ? Object.keys(data).map(k => ({ logId:k, ...data[k] })) : [];
+    renderAll();
+  });
+}
+function stopLogs() {
+  if (logsUnsub) { logsUnsub(); logsUnsub = null; }
+  logs = [];
+}
+
+async function initDefaultComputers() {
+  const defaults = {};
+  for (let i = 1; i <= 15; i++) defaults['VET ' + String(i).padStart(2,'0')] = { status:'active', note:'' };
+  await set(computersRef, defaults);
+}
+
+// ── RENDER: ALL ────────────────────────────────
+function renderAll() {
+  renderHome();
+  renderRangePanel();
+  if (currentUser) { renderManage(); renderMachines(); renderLogs(); }
+}
+
+// ── RENDER: หน้าแรก (สาธารณะ) ────────────────────
+function renderHome() {
+  const el = $('availability'); if (!el) return;
+  if (!loaded.computers || !loaded.occupancy) {
+    el.innerHTML = '<div class="empty"><span class="empty-ico">⏳</span>กำลังตรวจสอบ...</div>';
+    return;
+  }
+  const s = homeStatus(computers, occupancy, todayYMD());
+  let html;
+  if (s.state === 'ok') {
+    html = `<div class="hero-badge ok">✅</div>
+      <div class="hero-title ok">ยืมได้</div>
+      <div class="hero-sub">มีเครื่องว่างให้ยืม — ยื่นคำขอได้เลย<br>ผู้ดูแลจะมอบหมายเครื่องให้เมื่ออนุมัติ</div>`;
+  } else if (s.state === 'full') {
+    html = `<div class="hero-badge full">⛔</div>
+      <div class="hero-title full">เครื่องหมด</div>` +
+      (s.nextDate
+        ? `<div class="hero-date">จะว่างอีกครั้งวันที่ ${esc(fmtDay(s.nextDate, true))}</div>`
+        : `<div class="hero-sub">ยังไม่ทราบกำหนดวันว่าง กรุณาติดต่อผู้ดูแลระบบ</div>`);
+  } else {
+    html = `<div class="hero-badge closed">🔧</div>
+      <div class="hero-title closed">ยังไม่เปิดให้ยืม</div>
+      <div class="hero-sub">ขณะนี้ยังไม่มีเครื่องที่พร้อมใช้งาน</div>`;
+  }
+  html += `<div class="hero-actions"><button class="btn btn-primary" style="width:auto;padding:13px 30px" onclick="showPage('booking')">ขอยืมเครื่อง</button></div>`;
+  el.innerHTML = html;
+}
+
+// ── RENDER: ฟอร์มขอยืม + ตรวจช่วงวันที่สด ─────────
+let rangeOK = false;
+
+function renderRangePanel() {
+  const panel = $('rangePanel'); if (!panel) return;
+  const today = todayYMD();
+  const sEl = $('startDate'), eEl = $('endDate');
+  sEl.min = today;
+  eEl.min = sEl.value || today;
+  rangeOK = false;
+
+  if (!loaded.computers || !loaded.occupancy) {
+    panel.innerHTML = '<div class="rp-idle">กำลังโหลดข้อมูล...</div>'; return;
+  }
+  const start = sEl.value, end = eEl.value;
+  if (!start || !end) {
+    panel.innerHTML = '<div class="rp-idle">เลือกวันที่เริ่มยืมและวันที่คืน เพื่อตรวจว่าช่วงนั้นยืมได้หรือไม่</div>'; return;
+  }
+  const bad = validateRange(start, end, today);
+  if (bad) { panel.innerHTML = `<div class="rp rp-warn"><b>⚠️ ${esc(bad)}</b></div>`; return; }
+
+  const n = diffDays(start, end) + 1;
+  const st = rangeStatus(computers, occupancy, start, end, today);
+  if (st.ok) {
+    rangeOK = true;
+    panel.innerHTML = `<div class="rp rp-ok"><b>✅ ช่วงนี้ยืมได้</b>
+      <div>${esc(fmtDay(start, true))} – ${esc(fmtDay(end, true))} (${n} วัน)</div></div>`;
+  } else if (st.nextStart) {
+    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ช่วงนี้เครื่องหมด</b>
+      <div>ช่วงที่ว่างถัดไป (${n} วันเท่ากัน):<br><b>${esc(fmtDay(st.nextStart, true))} – ${esc(fmtDay(st.nextEnd, true))}</b></div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px"
+        onclick="applySuggestedRange('${st.nextStart}','${st.nextEnd}')">ใช้ช่วงนี้แทน</button></div>`;
+  } else {
+    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ช่วงนี้เครื่องหมด</b>
+      <div>ยังไม่ทราบกำหนดวันว่าง กรุณาติดต่อผู้ดูแลระบบ</div></div>`;
+  }
+}
+
+window.applySuggestedRange = function (s, e) {
+  $('startDate').value = s; $('endDate').value = e;
+  $('endDate').min = s;
+  renderRangePanel();
+};
+
+window.toggleStudentFields = function () {
+  const t = $('borrowerType').value;
+  const sf = $('studentFields');
+  if (sf) sf.style.display = t === 'student' ? 'block' : 'none';
+};
+
+// ── ขอยืม (ผู้ยืมส่งคำขอ → รออนุมัติ, ยังไม่ระบุเครื่อง) ──
+window.submitBooking = async function (e) {
+  e.preventDefault();
+  const today = todayYMD();
+  const start = $('startDate').value, end = $('endDate').value;
+
+  const bad = validateRange(start, end, today);
+  if (bad) { showAlert('bookingAlert', 'err', bad); return; }
+  if (!rangeStatus(computers, occupancy, start, end, today).ok) {
+    showAlert('bookingAlert', 'err', 'ช่วงวันที่นี้เครื่องหมดแล้ว กรุณาเลือกช่วงอื่น');
+    renderRangePanel(); return;
+  }
+
+  const btn = $('borrowSubmitBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span> กำลังส่ง...';
+
+  const formData = {
+    borrowerName:  $('borrowerName').value.trim(),
+    borrowerEmail: $('borrowerEmail').value.trim(),
+    borrowerType:  $('borrowerType').value,
+    studentId:     $('studentId').value.trim(),
+    department:    $('department').value.trim(),
+    purpose:       $('purpose').value.trim(),
+    startDate:     start,
+    endDate:       end,
+    requestDate:   new Date().toISOString(),
+    status:        'pending',
+    approverName:  '',
+    approvalDate:  ''
+  };
+
+  try {
+    await push(logsRef, formData);
+  } catch (err) {
+    showAlert('bookingAlert', 'err', 'เกิดข้อผิดพลาด: ' + err.message);
+    btn.disabled = false; btn.innerHTML = 'ส่งคำขอยืม';
+    return;
+  }
+
+  const mailOK = await trySend(async () => {
+    await sendBorrowerMail(formData, 'received', formData.borrowerEmail);
+    if (permissions.approver) await sendApproverMail(formData);
+  });
+
+  showAlert('bookingAlert', mailOK ? 'ok' : 'err', mailOK
+    ? '✓ ส่งคำขอเรียบร้อยแล้ว ผู้ดูแลจะมอบหมายเครื่องเมื่ออนุมัติ — โปรดตรวจอีเมลของท่าน'
+    : 'บันทึกคำขอแล้ว แต่ส่งอีเมลแจ้งไม่สำเร็จ กรุณาติดต่อผู้ดูแลระบบ');
+  $('bookingForm').reset();
+  $('studentFields').style.display = 'none';
+  renderRangePanel();
+  btn.disabled = false; btn.innerHTML = 'ส่งคำขอยืม';
+};
+
+// ── RENDER: จัดการยืม (Admin) ────────────────────
+function activeLoans() {
+  return logs.filter(l => l.status === 'approved' && l.computerId
+    && occupancy[l.computerId] && occupancy[l.computerId][l.logId]);
+}
+
+function renderManage() {
+  const today = todayYMD();
+  const pending = logs.filter(l => l.status === 'pending')
+    .sort((a, b) => String(a.requestDate).localeCompare(String(b.requestDate)));
+  const loans = activeLoans().sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const usable = computers.filter(isUsable).length;
+  const freeToday = freeMachines(computers, occupancy, today, today, today).length;
+  const holding = loans.filter(l => l.startDate <= today);
+  const overdue = loans.filter(l => l.endDate < today);
+
+  setText('st-free', freeToday + '/' + usable);
+  setText('st-pending', pending.length);
+  setText('st-active', holding.length);
+  setText('st-overdue', overdue.length);
+  setStyle('bar-free', 'width', usable ? Math.round(freeToday / usable * 100) + '%' : '0%');
+  setStyle('bar-pending', 'width', Math.min(100, pending.length * 20) + '%');
+  setStyle('bar-active', 'width', usable ? Math.min(100, Math.round(holding.length / usable * 100)) + '%' : '0%');
+  setStyle('bar-overdue', 'width', Math.min(100, overdue.length * 20) + '%');
+
+  const badge = $('badge-pending');
+  if (badge) { badge.textContent = pending.length; badge.style.display = pending.length ? '' : 'none'; }
+  setText('pend-pill', pending.length + ' รายการ');
+  setText('loan-pill', loans.length + ' รายการ');
+
+  renderPending(pending, today);
+  renderLoans(loans, today);
+}
+
+function pickAssign(free, log, cont) {
+  const ids = free.map(c => c.id);
+  const kept = assignChoice[log.logId];
+  if (kept && ids.includes(kept)) return kept;
+  if (cont && ids.includes(cont)) return cont;
+  if (log.computerId && ids.includes(log.computerId)) return log.computerId;   // คำขอเก่าที่ผู้ยืมเคยเลือกเครื่องไว้
+  return ids[0] || '';
+}
+
+function renderPending(pending, today) {
+  const box = $('pendingList'); if (!box) return;
+  if (!pending.length) {
+    box.innerHTML = '<div class="empty"><span class="empty-ico">✅</span>ไม่มีคำขอรออนุมัติ</div>'; return;
+  }
+  box.innerHTML = pending.map(l => {
+    const free = freeMachines(computers, occupancy, l.startDate, l.endDate, today);
+    const cont = continuationMachineId(logs, l);
+    const sel = pickAssign(free, l, cont);
+    const n = diffDays(l.startDate, l.endDate) + 1;
+    const idLine = [l.studentId, l.department].filter(Boolean).map(esc).join(' · ');
+    const id = esc(l.logId);
+    let assign;
+    if (free.length) {
+      const opts = free.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.id)}${c.id === cont ? ' ★ เครื่องเดิมของผู้ยืม' : ''}${c.id === l.computerId ? ' (ผู้ยืมเลือกไว้)' : ''}</option>`).join('');
+      assign = `<select id="assign-${id}" onchange="setAssign('${id}', this.value)">${opts}</select>`;
+    } else {
+      const next = findNextWindow(computers, occupancy, l.startDate, n, today);
+      assign = `<div class="no-free">ไม่มีเครื่องว่างในช่วงนี้${next ? ' — ว่างอีกครั้ง ' + esc(fmtDay(next)) : ''}</div>`;
+    }
+    return `<div class="req-card">
+      <div class="req-head">
+        <div style="min-width:0"><div class="req-name">${esc(l.borrowerName)}</div><div class="req-sub">${esc(l.borrowerEmail)}</div></div>
+        <span class="s-pill sp-pend">${esc(TYPE_LABEL[l.borrowerType] || '—')}</span>
+      </div>
+      ${idLine ? `<div class="req-row dim">${idLine}</div>` : ''}
+      <div class="req-row">🎯 ${esc(l.purpose)}</div>
+      <div class="req-row">📅 ${esc(fmtDay(l.startDate))} – ${esc(fmtDay(l.endDate))} (${n} วัน)</div>
+      <div class="req-row dim">🕒 ยื่นเมื่อ ${esc(fmtTS(l.requestDate))}</div>
+      <div class="field" style="margin:12px 0 10px"><label>มอบหมายเครื่อง</label>${assign}</div>
+      <div class="req-actions">
+        <button class="btn btn-jade btn-sm" style="flex:1" ${free.length ? '' : 'disabled'} onclick="approveLog('${id}')">✓ อนุมัติ</button>
+        <button class="btn btn-coral btn-sm" onclick="rejectLog('${id}')">✗ ไม่อนุมัติ</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderLoans(loans, today) {
+  const tb = $('loans-tbody'); if (!tb) return;
+  if (!loans.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="empty">ไม่มีรายการที่กำลังยืมหรือจองไว้</td></tr>'; return;
+  }
+  tb.innerHTML = loans.map(l => {
+    const id = esc(l.logId);
+    let pill, actions;
+    if (l.endDate < today) {
+      pill = `<span class="s-pill sp-rej">เกินกำหนด ${diffDays(l.endDate, today)} วัน</span>`;
+    } else if (l.startDate > today) {
+      pill = `<span class="s-pill sp-pend">จองไว้</span>`;
+    } else {
+      pill = `<span class="s-pill sp-busy">กำลังยืม</span>`;
+    }
+    if (l.startDate > today) {
+      actions = `<button class="btn btn-sm btn-coral" onclick="cancelLoan('${id}')">ยกเลิกการจอง</button>`;
+    } else {
+      actions = `<button class="btn btn-sm btn-jade" onclick="returnLoan('${id}')">รับคืน</button>
+                 <button class="btn btn-sm btn-ghost" onclick="openExtend('${id}')">ต่อวันยืม</button>`;
+    }
+    const ext = l.extendedCount ? ` <span class="dim">(ต่อ ${l.extendedCount} ครั้ง)</span>` : '';
+    return `<tr>
+      <td class="m b">${esc(l.computerId)}</td>
+      <td><div class="b">${esc(l.borrowerName)}</div><div class="dim">${esc(l.borrowerEmail)}</div></td>
+      <td>${esc(fmtDay(l.startDate))} – ${esc(fmtDay(l.endDate))}${ext}</td>
+      <td>${pill}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">${actions}</div></td>
+    </tr>`;
+  }).join('');
+}
+
+window.setAssign = function (logId, val) { assignChoice[logId] = val; };
+
+// ── อนุมัติ / ไม่อนุมัติ ───────────────────────────
+window.approveLog = async function (logId) {
+  const log = logs.find(l => l.logId === logId);
+  if (!log || log.status !== 'pending') return;
+  const compId = ($('assign-' + logId) || {}).value;
+  if (!compId) { toast('กรุณาเลือกเครื่องที่จะมอบหมาย', 'err'); return; }
+  const today = todayYMD();
+  if (!isMachineFree(occupancy, compId, log.startDate, log.endDate, today)) {
+    toast(compId + ' ถูกจองในช่วงนี้แล้ว กรุณาเลือกเครื่องอื่น', 'err'); renderManage(); return;
+  }
+  if (!confirm(`อนุมัติให้ ${log.borrowerName} ยืม ${compId}\n${fmtDay(log.startDate)} – ${fmtDay(log.endDate)} ?`)) return;
+
+  const now = new Date().toISOString();
+  const upd = {};
+  upd['logs/' + logId + '/status']       = 'approved';
+  upd['logs/' + logId + '/computerId']   = compId;
+  upd['logs/' + logId + '/approverName'] = currentUser;
+  upd['logs/' + logId + '/approvalDate'] = now;
+  upd['occupancy/' + compId + '/' + logId] = { start: log.startDate, end: log.endDate };
+  try { await update(ref(db), upd); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
+  delete assignChoice[logId];
+
+  const mailOK = await trySend(async () => {
+    await sendBorrowerMail(log, 'approved', log.borrowerEmail, { computerId: compId });
+    if (permissions.admin) await sendBorrowerMail(log, 'approved', permissions.admin, { computerId: compId });
+  });
+  toast(mailOK ? `✓ อนุมัติแล้ว มอบหมาย ${compId} และส่งอีเมลแจ้งผู้ยืมแล้ว`
+               : `✓ อนุมัติแล้ว มอบหมาย ${compId} แต่ส่งอีเมลไม่สำเร็จ`, mailOK ? 'ok' : 'err');
+};
+
+window.rejectLog = async function (logId) {
+  const log = logs.find(l => l.logId === logId);
+  if (!log || log.status !== 'pending') return;
+  const reason = prompt(`ไม่อนุมัติคำขอของ ${log.borrowerName}\nระบุเหตุผล (ไม่บังคับ — จะแจ้งผู้ยืมทางอีเมล)`, '');
+  if (reason === null) return;
+  const upd = {};
+  upd['logs/' + logId + '/status']       = 'rejected';
+  upd['logs/' + logId + '/approverName'] = currentUser;
+  upd['logs/' + logId + '/approvalDate'] = new Date().toISOString();
+  upd['logs/' + logId + '/rejectReason'] = reason.trim();
+  try { await update(ref(db), upd); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
+  delete assignChoice[logId];
+
+  const mailOK = await trySend(async () => {
+    await sendBorrowerMail(log, 'rejected', log.borrowerEmail, { reason: reason.trim() });
+    if (permissions.admin) await sendBorrowerMail(log, 'rejected', permissions.admin, { reason: reason.trim() });
+  });
+  toast(mailOK ? 'ดำเนินการไม่อนุมัติและแจ้งผู้ยืมแล้ว' : 'บันทึกการไม่อนุมัติแล้ว แต่ส่งอีเมลไม่สำเร็จ', mailOK ? 'ok' : 'err');
+};
+
+// ── รับคืน / ยกเลิกการจอง / ต่อวันยืม ───────────────
+window.returnLoan = async function (logId) {
+  const log = logs.find(l => l.logId === logId);
+  if (!log) return;
+  if (!confirm(`รับคืน ${log.computerId} จาก ${log.borrowerName} ?`)) return;
+  const upd = {};
+  upd['logs/' + logId + '/status']     = 'returned';
+  upd['logs/' + logId + '/returnDate'] = new Date().toISOString();
+  upd['occupancy/' + log.computerId + '/' + logId] = null;
+  try { await update(ref(db), upd); toast(`✓ รับคืน ${log.computerId} แล้ว เครื่องกลับมาว่าง`); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
+};
+
+window.cancelLoan = async function (logId) {
+  const log = logs.find(l => l.logId === logId);
+  if (!log) return;
+  if (!confirm(`ยกเลิกการจอง ${log.computerId} ของ ${log.borrowerName} (${fmtDay(log.startDate)} – ${fmtDay(log.endDate)}) ?`)) return;
+  const upd = {};
+  upd['logs/' + logId + '/status']       = 'cancelled';
+  upd['logs/' + logId + '/cancelledDate'] = new Date().toISOString();
+  upd['occupancy/' + log.computerId + '/' + logId] = null;
+  try { await update(ref(db), upd); } catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
+  const mailOK = await trySend(() => sendBorrowerMail(log, 'cancelled', log.borrowerEmail));
+  toast(mailOK ? 'ยกเลิกการจองและแจ้งผู้ยืมแล้ว' : 'ยกเลิกการจองแล้ว แต่ส่งอีเมลไม่สำเร็จ', mailOK ? 'ok' : 'err');
+};
+
+window.openExtend = function (logId) {
+  const log = logs.find(l => l.logId === logId);
+  if (!log) return;
+  const today = todayYMD();
+  const max = maxExtendEnd(occupancy, log.computerId, logId, log.endDate, today);
+  if (max !== null && max <= log.endDate) {
+    toast(`ต่อวันยืมไม่ได้ — ${log.computerId} มีผู้จองต่อตั้งแต่ ${fmtDay(addDays(max, 1), true)}`, 'err'); return;
+  }
+  extendTarget = logId;
+  const minDate = addDays(log.endDate, 1) < today ? today : addDays(log.endDate, 1);
+  $('extendInfo').innerHTML = `<b>${esc(log.computerId)}</b> · ${esc(log.borrowerName)}<br>
+    กำหนดคืนเดิม: ${esc(fmtDay(log.endDate, true))}`;
+  const inp = $('extendDate');
+  inp.min = minDate; inp.value = minDate;
+  if (max !== null) inp.max = max; else inp.removeAttribute('max');
+  setText('extendHint', max !== null
+    ? `ต่อได้ไม่เกิน ${fmtDay(max, true)} (มีผู้จองต่อหลังจากนั้น)` : 'ยังไม่มีผู้จองต่อ เลือกวันคืนใหม่ได้ตามต้องการ');
+  $('extendModal').classList.add('show');
+};
+
+window.confirmExtend = async function () {
+  const log = logs.find(l => l.logId === extendTarget);
+  if (!log) { closeModal('extendModal'); return; }
+  const today = todayYMD();
+  const newEnd = $('extendDate').value;
+  const max = maxExtendEnd(occupancy, log.computerId, log.logId, log.endDate, today);
+  if (!newEnd || newEnd <= log.endDate || newEnd < today) { toast('กรุณาเลือกวันคืนใหม่ที่อยู่หลังวันคืนเดิม', 'err'); return; }
+  if (max !== null && newEnd > max) { toast('เลือกเกินวันที่มีผู้จองต่อ', 'err'); return; }
+
+  const upd = {};
+  upd['logs/' + log.logId + '/endDate'] = newEnd;
+  upd['logs/' + log.logId + '/originalEndDate'] = log.originalEndDate || log.endDate;
+  upd['logs/' + log.logId + '/extendedCount'] = (log.extendedCount || 0) + 1;
+  upd['occupancy/' + log.computerId + '/' + log.logId + '/end'] = newEnd;
+  try { await update(ref(db), upd); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
+  closeModal('extendModal');
+  const mailOK = await trySend(() => sendBorrowerMail({ ...log, endDate:newEnd }, 'extended', log.borrowerEmail));
+  toast(mailOK ? `✓ ต่อวันยืมเป็น ${fmtDay(newEnd)} และแจ้งผู้ยืมแล้ว` : `✓ ต่อวันยืมแล้ว แต่ส่งอีเมลไม่สำเร็จ`, mailOK ? 'ok' : 'err');
+};
+
+// ── RENDER: เครื่อง (Admin) ──────────────────────
+function renderMachines() {
+  const grid = $('machine-grid'); if (!grid) return;
+  if (!computers.length) { grid.innerHTML = '<div class="empty"><span class="empty-ico">⚙️</span>กำลังโหลด...</div>'; return; }
+  const today = todayYMD();
+  const loans = activeLoans();
+  grid.innerHTML = computers.map(c => {
+    const mine = loans.filter(l => l.computerId === c.id).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    const holdingNow = mine.some(l => l.startDate <= today);
+    let tag;
+    if (c.status === 'maintenance') tag = '<span class="s-pill sp-maint">ชำรุด/รอซ่อม</span>';
+    else if (holdingNow) tag = '<span class="s-pill sp-busy">ถูกยืมอยู่</span>';
+    else tag = '<span class="s-pill sp-free">ว่าง</span>';
+    const list = mine.length
+      ? mine.map(l => `<div class="bk-line"><b>${esc(l.borrowerName)}</b><span>${esc(fmtDay(l.startDate))} – ${esc(fmtDay(l.endDate))}${l.endDate < today ? ' ⚠️' : ''}</span></div>`).join('')
+      : '<div class="dim" style="font-size:.72rem">ไม่มีการจอง</div>';
+    const id = esc(c.id);
+    return `<div class="mgmt-card">
+      <div class="mgmt-id">💻 ${id} ${tag}</div>
+      <div class="bk-box">${list}</div>
+      <div class="field" style="margin:10px 0 8px">
+        <label>สถานะเครื่อง</label>
+        <select onchange="updateMachineStatus('${id}', this.value)">
+          <option value="active" ${c.status !== 'maintenance' ? 'selected' : ''}>ใช้งานได้</option>
+          <option value="maintenance" ${c.status === 'maintenance' ? 'selected' : ''}>ชำรุด/รอซ่อม</option>
+        </select>
+      </div>
+      <div class="field" style="margin:0">
+        <label>หมายเหตุ</label>
+        <input type="text" value="${esc(c.note || '')}" placeholder="(ถ้ามี)" onchange="updateNote('${id}', this.value)">
+      </div>
+    </div>`;
+  }).join('');
+}
+
+window.updateMachineStatus = async function (id, status) {
+  if (status === 'maintenance') {
+    const n = activeLoans().filter(l => l.computerId === id).length;
+    if (n && !confirm(`${id} ยังมีการยืม/จอง ${n} รายการ\nตั้งเป็นชำรุดต่อไปหรือไม่? (รายการเดิมจะยังอยู่ ต้องจัดการเอง)`)) { renderMachines(); return; }
+  }
+  try { await update(ref(db, 'computers/' + id), { status }); toast(`อัปเดตสถานะ ${id} เรียบร้อย`); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
+};
+
+window.updateNote = async function (id, note) {
+  try { await update(ref(db, 'computers/' + id), { note: note || '' }); } catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
+};
+
+// นำเข้ารายการที่อนุมัติไว้ในระบบเดิม (ก่อนมี node occupancy) — เฉพาะที่ยังไม่ครบกำหนด
+window.syncOccupancy = async function () {
+  const today = todayYMD();
+  const todo = logs.filter(l => l.status === 'approved' && l.computerId && l.startDate && l.endDate
+    && l.endDate >= today && !(occupancy[l.computerId] && occupancy[l.computerId][l.logId]));
+  if (!todo.length) { toast('ไม่มีรายการที่ต้องนำเข้า'); return; }
+  if (!confirm(`พบ ${todo.length} รายการที่อนุมัติไว้แต่ยังไม่อยู่ในตารางการยืม\nนำเข้าตอนนี้หรือไม่?`)) return;
+  const upd = {};
+  todo.forEach(l => { upd['occupancy/' + l.computerId + '/' + l.logId] = { start:l.startDate, end:l.endDate }; });
+  try { await update(ref(db), upd); toast(`✓ นำเข้า ${todo.length} รายการแล้ว`); }
+  catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
+};
+
+// ── RENDER: บันทึก (Admin) ───────────────────────
+const LOG_PILL = {
+  pending:   ['sp-pend', 'รออนุมัติ'],
+  approved:  ['sp-app',  'อนุมัติ'],
+  rejected:  ['sp-rej',  'ไม่อนุมัติ'],
+  returned:  ['sp-ret',  'คืนแล้ว'],
+  cancelled: ['sp-ret',  'ยกเลิก']
+};
+function renderLogs() {
+  const tb = $('logs-tbody'); if (!tb) return;
+  if (!logs.length) { tb.innerHTML = '<tr><td colspan="9" class="empty">ยังไม่มีข้อมูล</td></tr>'; return; }
+  const sorted = [...logs].sort((a, b) => String(b.requestDate).localeCompare(String(a.requestDate)));
+  tb.innerHTML = sorted.map(l => {
+    const p = LOG_PILL[l.status] || ['sp-ret', l.status];
+    const ext = l.extendedCount ? ` <span class="dim">(ต่อ ${l.extendedCount})</span>` : '';
+    return `<tr>
+      <td>${esc(fmtTS(l.requestDate))}</td>
+      <td class="b">${esc(l.borrowerName)}</td>
+      <td>${esc(TYPE_LABEL[l.borrowerType] || '—')}</td>
+      <td class="m">${esc(l.computerId || '—')}</td>
+      <td>${esc(fmtDay(l.startDate))}</td>
+      <td>${esc(fmtDay(l.endDate))}${ext}</td>
+      <td><span class="s-pill ${p[0]}">${p[1]}</span></td>
+      <td>${esc(l.approverName || '—')}</td>
+      <td>${l.approvalDate ? esc(fmtTS(l.approvalDate)) : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── EMAIL ──────────────────────────────────────
+async function trySend(fn) {
+  try { await fn(); return true; }
+  catch (e) { console.error('ส่งอีเมลไม่สำเร็จ', e); return false; }
+}
+
+function baseMailParams(log) {
+  return {
+    borrower_name:  log.borrowerName,
+    borrower_email: log.borrowerEmail,
+    borrower_type:  TYPE_LABEL[log.borrowerType] || '—',
+    student_id:     log.studentId || '—',
+    department:     log.department || '—',
+    purpose:        log.purpose || '—',
+    start_date:     fmtDay(log.startDate, true),
+    end_date:       fmtDay(log.endDate, true),
+    request_date:   fmtTS(log.requestDate)
+  };
+}
+
+const MAIL_KINDS = {
+  received:  { subject:'ยืนยันการส่งคำขอยืมคอมพิวเตอร์', title:'✅ ยืนยันการส่งคำขอยืมคอมพิวเตอร์', color:'#6366F1',
+               intro:'ระบบได้รับคำขอยืมคอมพิวเตอร์ของท่านเรียบร้อยแล้ว', nColor:'#F59E0B', nBg:'#FEF3C7',
+               nTitle:'⏳ กรุณารอการอนุมัติจากผู้อนุมัติ',
+               nText:() => 'ผู้ดูแลจะมอบหมายเครื่องให้เมื่ออนุมัติ และท่านจะได้รับอีเมลแจ้งผลอีกครั้ง' },
+  approved:  { subject:'อนุมัติคำขอยืมคอมพิวเตอร์', title:'✅ อนุมัติคำขอยืมคอมพิวเตอร์', color:'#10B981',
+               intro:'คำขอยืมคอมพิวเตอร์ของท่านได้รับการอนุมัติแล้ว', nColor:'#10B981', nBg:'#ECFDF5',
+               nTitle:(log, x) => '📌 เครื่องที่ท่านได้รับ: ' + x.computerId,
+               nText:(log) => 'กรุณารับเครื่องและคืนภายในวันที่ ' + fmtDay(log.endDate, true) },
+  rejected:  { subject:'ผลการพิจารณาคำขอยืมคอมพิวเตอร์', title:'❌ ไม่อนุมัติคำขอยืมคอมพิวเตอร์', color:'#F43F5E',
+               intro:'ขออภัย คำขอยืมคอมพิวเตอร์ของท่านไม่ได้รับการอนุมัติในครั้งนี้', nColor:'#F43F5E', nBg:'#FFF1F3',
+               nTitle:'เหตุผล',
+               nText:(log, x) => x.reason || 'หากมีข้อสงสัยกรุณาติดต่อผู้ดูแลระบบ' },
+  extended:  { subject:'ขยายเวลายืมคอมพิวเตอร์', title:'🔁 ขยายเวลาการยืมคอมพิวเตอร์', color:'#4A7CF7',
+               intro:'ผู้ดูแลระบบได้ขยายเวลาการยืมของท่านแล้ว', nColor:'#4A7CF7', nBg:'#EEF3FE',
+               nTitle:'📅 กำหนดคืนใหม่',
+               nText:(log) => fmtDay(log.endDate, true) },
+  cancelled: { subject:'ยกเลิกการจองคอมพิวเตอร์', title:'🚫 ยกเลิกการจองคอมพิวเตอร์', color:'#64748B',
+               intro:'การจองคอมพิวเตอร์ของท่านถูกยกเลิก', nColor:'#64748B', nBg:'#F1F5F9',
+               nTitle:'หากมีข้อสงสัย',
+               nText:() => 'กรุณาติดต่อผู้ดูแลระบบ' }
+};
+
+async function sendBorrowerMail(log, kind, toEmail, extra) {
+  const x = extra || {};
+  const k = MAIL_KINDS[kind];
+  const computerId = x.computerId || log.computerId || 'ยังไม่ระบุ (ผู้ดูแลจะมอบหมายเมื่ออนุมัติ)';
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_BORROWER, {
+    ...baseMailParams(log),
+    to_email:      toEmail,
+    computer_id:   computerId,
+    subject:       k.subject,
+    status_title:  k.title,
+    status_color:  k.color,
+    intro:         k.intro,
+    notice_title:  typeof k.nTitle === 'function' ? k.nTitle(log, { ...x, computerId }) : k.nTitle,
+    notice_text:   k.nText(log, x),
+    notice_color:  k.nColor,
+    notice_bg:     k.nBg
+  });
+}
+
+async function sendApproverMail(log) {
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_APPROVER, {
+    ...baseMailParams(log),
+    to_email:      permissions.approver,
+    computer_id:   'ยังไม่ระบุ (มอบหมายเครื่องตอนอนุมัติ)',
+    approval_link: SYSTEM_URL
+  });
+}
+
+// ── PERMISSIONS SAVE ───────────────────────────
+window.savePermissions = async function () {
+  permissions.approver       = $('approverEmail').value || '';
+  permissions.assistantAdmin = $('assistantAdminEmail').value || '';
+  try {
+    await set(permissionsRef, permissions);
+    showAlert('permAlert', 'ok', '✓ บันทึกการตั้งค่าเรียบร้อยแล้ว');
+  } catch (e) {
+    showAlert('permAlert', 'err', 'เกิดข้อผิดพลาด: ' + e.message);
+  }
+};
+
+// ── NAV ────────────────────────────────────────
+const ADMIN_PAGES = ['manage', 'machines', 'logs', 'permission'];
+window.showPage = function (name, btn) {
+  if (ADMIN_PAGES.includes(name) && !currentUser) { window.openLogin(); return; }
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  $('page-' + name).classList.add('active');
+  document.querySelectorAll('.tnav').forEach(t => t.classList.remove('active'));
+  const b = btn || $('tnav-' + name);
+  if (b) b.classList.add('active');
+};
+
+// ── AUTH ───────────────────────────────────────
+window.openLogin  = () => $('loginModal').classList.add('show');
+window.closeModal = id => $(id).classList.remove('show');
+
+window.login = function (e) {
+  e.preventDefault();
+  const email = $('loginEmail').value.trim();
+  const pass  = $('loginPassword').value;
+  if (pass !== ADMIN_PASSWORD) { toast('รหัสผ่านไม่ถูกต้อง', 'err'); return; }
+  const allowed = [permissions.admin, permissions.approver, permissions.assistantAdmin].filter(Boolean);
+  if (!allowed.includes(email)) { toast('คุณไม่มีสิทธิ์เข้าถึงหน้านี้', 'err'); return; }
+  currentUser = email;
+  $('loginPassword').value = '';
+  closeModal('loginModal');
+  refreshAuthUI();
+  window.showPage('manage');
+  toast('✅ เข้าสู่ระบบสำเร็จ');
+};
+
+window.logout = function () {
+  currentUser = null;
+  refreshAuthUI();
+  window.showPage('status');
+};
+
+function refreshAuthUI() {
+  ['tnav-manage', 'tnav-machines', 'tnav-logs', 'tnav-permission'].forEach(id => {
+    const el = $(id); if (el) el.style.display = currentUser ? '' : 'none';
+  });
+  $('userInfo').classList.toggle('show', !!currentUser);
+  $('loginBtn').style.display = currentUser ? 'none' : '';
+  if (currentUser) { setText('userEmail', currentUser); startLogs(); }
+  else stopLogs();
+  renderAll();
+}
+
+// ── INIT ───────────────────────────────────────
+$('startDate').addEventListener('change', () => {
+  const s = $('startDate').value, e = $('endDate');
+  e.min = s || todayYMD();
+  if (s && e.value && e.value < s) e.value = s;
+  renderRangePanel();
+});
+$('endDate').addEventListener('change', renderRangePanel);
+refreshAuthUI();
+
+</script>
+
 </body>
 </html>
