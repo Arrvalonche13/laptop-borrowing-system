@@ -786,7 +786,9 @@ tbody tr:last-child td{ border-bottom:none; }
 
 .chk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
 .chk { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--white); border: 1px solid var(--fog-2); border-radius: var(--r-md); font-size: .78rem; cursor: pointer; }
-.chk input { accent-color: var(--cobalt); }
+.chk input { accent-color: var(--jade); width: 16px; height: 16px; }
+.chk.on, .chk:has(input:checked) { background: var(--jade-l); border-color: var(--jade); color: #065F46; font-weight: 600; box-shadow: 0 0 0 2px rgba(16,185,129,.18); }
+.chk:not(.on):not(:has(input:checked)) { color: var(--mist); }
 </style>
 </head>
 <body>
@@ -1094,8 +1096,7 @@ const firebaseConfig = {
   projectId: "laptop-borrowing-system-e8a4e",
   storageBucket: "laptop-borrowing-system-e8a4e.firebasestorage.app",
   messagingSenderId: "794986308404",
-  appId: "1:794986308404:web:2f32d61c85cd920034bb61",
-};
+  appId: "1:794986308404:web:2f32d61c85cd920034bb61",};
 
 const EMAILJS_PUBLIC_KEY = 'mwvgufG3CgQA-lI8T';
 const EMAILJS_SERVICE_ID = 'service_vr051ds';
@@ -1259,20 +1260,25 @@ function fmtTS(v) { return v ? new Date(v).toLocaleString('th-TH', { dateStyle:'
 function setText(id, val) { const el = $(id); if (el) el.textContent = val; }
 function setStyle(id, prop, val) { const el = $(id); if (el) el.style[prop] = val; }
 
+// สาเหตุล่าสุดที่ EmailJS ตอบกลับ (แสดงต่อท้ายข้อความ "ส่งอีเมลไม่สำเร็จ" เพื่อให้แก้ถูกจุด)
+let lastMailErr = '';
+function withMailErr(msg) {
+  return (lastMailErr && /ส่งอีเมล(แจ้ง)?ไม่สำเร็จ/.test(msg)) ? msg + ' — สาเหตุ: ' + lastMailErr : msg;
+}
 function showAlert(id, type, msg) {
   const el = $(id); if (!el) return;
   el.className = 'alert alert-' + type;
   el.style.display = 'block';
-  el.textContent = msg;
+  el.textContent = withMailErr(msg);
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.style.display = 'none', 6000);
+  el._t = setTimeout(() => el.style.display = 'none', 12000);
 }
 function toast(msg, type) {
   const el = $('toast'); if (!el) return;
   el.className = 'toast show toast-' + (type || 'ok');
-  el.textContent = msg;
+  el.textContent = withMailErr(msg);
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.className = 'toast', 5500);
+  el._t = setTimeout(() => el.className = 'toast', /ไม่สำเร็จ/.test(msg) ? 14000 : 5500);
 }
 
 // ── FIREBASE LISTENERS ─────────────────────────
@@ -1552,7 +1558,7 @@ function renderPending(pending, today) {
       const opts = free.map(c => `<option value="${esc(c.id)}" ${sel.includes(c.id) ? 'selected' : ''}>${esc(c.id)}${cont.includes(c.id) ? ' ★ เครื่องเดิมของผู้ยืม' : ''}</option>`).join('');
       assign = `<select id="assign-${id}" onchange="setAssign('${id}')">${opts}</select>`;
     } else if (enough) {
-      const boxes = free.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''} onchange="setAssign('${id}')"> ${esc(c.id)}${cont.includes(c.id) ? ' ★' : ''}</label>`).join('');
+      const boxes = free.map(c => `<label class="chk ${sel.includes(c.id) ? 'on' : ''}"><input type="checkbox" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''} onchange="setAssign('${id}')"> ${esc(c.id)}${cont.includes(c.id) ? ' ★' : ''}</label>`).join('');
       assign = `<div id="assign-${id}" class="chk-grid">${boxes}</div>
         <div class="dim" id="assign-count-${id}" style="margin-top:6px">เลือก ${sel.length} / ${qty} เครื่อง</div>`;
     } else {
@@ -1619,6 +1625,8 @@ window.setAssign = function (logId) {
   const ids = readAssign(logId);
   assignChoice[logId] = ids;
   const log = logs.find(l => l.logId === logId);
+  const box = $('assign-' + logId);
+  if (box && box.tagName !== 'SELECT') box.querySelectorAll('.chk').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
   const c = $('assign-count-' + logId);
   if (c && log) c.textContent = `เลือก ${ids.length} / ${reqQty(log)} เครื่อง`;
 };
@@ -1843,8 +1851,14 @@ function renderLogs() {
 
 // ── EMAIL ──────────────────────────────────────
 async function trySend(fn) {
-  try { await fn(); return true; }
-  catch (e) { console.error('ส่งอีเมลไม่สำเร็จ', e); return false; }
+  try { await fn(); lastMailErr = ''; return true; }
+  catch (e) {
+    console.error('ส่งอีเมลไม่สำเร็จ', e);
+    const t = String((e && (e.text || e.message)) || e || '');
+    lastMailErr = (e && e.status ? '[' + e.status + '] ' : '') + t;
+    if (/recipient|address is empty/i.test(t)) lastMailErr += ' (ช่อง To Email ในเทมเพลต EmailJS ต้องเป็น {{to_email}})';
+    return false;
+  }
 }
 
 function baseMailParams(log) {
@@ -1892,6 +1906,11 @@ async function sendBorrowerMail(log, kind, toEmail, extra) {
   return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_BORROWER, {
     ...baseMailParams(log),
     to_email:      toEmail,
+    to_name:       log.borrowerName,
+    email:         toEmail,
+    user_email:    toEmail,
+    reply_to:      toEmail,
+    recipient:     toEmail,
     computer_id:   computerId,
     subject:       k.subject,
     status_title:  k.title,
@@ -1908,6 +1927,9 @@ async function sendApproverMail(log) {
   return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_APPROVER, {
     ...baseMailParams(log),
     to_email:      permissions.approver,
+    email:         permissions.approver,
+    user_email:    permissions.approver,
+    recipient:     permissions.approver,
     computer_id:   'ยังไม่ระบุ (มอบหมายเครื่องตอนอนุมัติ)',
     approval_link: SYSTEM_URL
   });
