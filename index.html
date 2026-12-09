@@ -783,6 +783,10 @@ tbody tr:last-child td{ border-bottom:none; }
 .toast-ok  { background: #065F46; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.chk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.chk { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--white); border: 1px solid var(--fog-2); border-radius: var(--r-md); font-size: .78rem; cursor: pointer; }
+.chk input { accent-color: var(--cobalt); }
 </style>
 </head>
 <body>
@@ -898,6 +902,12 @@ tbody tr:last-child td{ border-bottom:none; }
               <option value="teacher">อาจารย์</option>
               <option value="staff">บุคลากร</option>
             </select>
+          </div>
+
+          <div class="field" id="qtyField" style="display:none">
+            <label for="quantity">จำนวนเครื่องที่ต้องการ <span class="req">*</span></label>
+            <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" oninput="renderRangePanel()">
+            <div class="dim" style="margin-top:4px">สำหรับอาจารย์/บุคลากร ระบุจำนวนเครื่องที่ต้องการยืมพร้อมกัน</div>
           </div>
 
           <div id="studentFields" style="display:none">
@@ -1078,19 +1088,19 @@ import { getDatabase, ref, set, push, onValue, update } from 'https://www.gstati
 // ── CONFIGURATION ──────────────────────────────
 // ใส่ค่าจริงของโปรเจกต์ (ใช้ชุดเดียวกับไฟล์เดิมที่ใช้งานอยู่)
 const firebaseConfig = {
-  apiKey:            "AIzaSyAdsomgEimu1y34eu_ubPd0fOYW5F1lzYg",
-  authDomain:        "laptop-borrowing-system-e8a4e.firebaseapp.com",
-  databaseURL:       "https://laptop-borrowing-system-e8a4e-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId:         "laptop-borrowing-system-e8a4e",
-  storageBucket:     "laptop-borrowing-system-e8a4e.firebasestorage.app",
+  apiKey: "AIzaSyAdsomgEimu1y34eu_ubPd0fOYW5F1lzYg",
+  authDomain: "laptop-borrowing-system-e8a4e.firebaseapp.com",
+  databaseURL: "https://laptop-borrowing-system-e8a4e-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "laptop-borrowing-system-e8a4e",
+  storageBucket: "laptop-borrowing-system-e8a4e.firebasestorage.app",
   messagingSenderId: "794986308404",
-  appId:             "1:794986308404:web:2f32d61c85cd920034bb61"
+  appId: "1:794986308404:web:2f32d61c85cd920034bb61",
 };
 
-const EMAILJS_PUBLIC_KEY      = 'mwvgufG3CgQA-lI8T';
-const EMAILJS_SERVICE_ID      = 'service_vr051ds';
-const EMAILJS_TMPL_BORROWER   = 'template_kmslfjd';
-const EMAILJS_TMPL_APPROVER   = 'template_bbdq96i';
+const EMAILJS_PUBLIC_KEY = 'mwvgufG3CgQA-lI8T';
+const EMAILJS_SERVICE_ID = 'service_vr051ds';
+const EMAILJS_TEMPLATE_BORROWER = 'template_kmslfjd';
+const EMAILJS_TEMPLATE_APPROVER = 'template_bbdq96i';
 const SYSTEM_URL = 'https://arrvalonche13.github.io/laptop-borrowing-system/';
 const ADMIN_PASSWORD = '123456789';
 
@@ -1105,6 +1115,7 @@ const ADMIN_PASSWORD = '123456789';
    ────────────────────────────────────────────────────────── */
 const DAY_MS = 86400000;
 const SEARCH_HORIZON_DAYS = 366;
+const MAX_LOAN_DAYS = 14;         // ระยะเวลายืมสูงสุดต่อคำขอ (วันคืน − วันเริ่ม ≤ 14) เหมือนระบบเดิม
 const CONTINUATION_GAP_DAYS = 3;   // ผู้ยืมคนเดิมยื่นต่อภายใน 3 วันหลังวันคืนเดิม ถือเป็นการยืมต่อ
 
 function ymd(d) {
@@ -1115,6 +1126,12 @@ function parseYMD(s) { const p = s.split('-').map(Number); return new Date(Date.
 function addDays(s, n) { const d = parseYMD(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
 function diffDays(a, b) { return Math.round((parseYMD(b) - parseYMD(a)) / DAY_MS); }
 function overlaps(aS, aE, bS, bE) { return aS <= bE && bS <= aE; }
+// เครื่องทั้งหมดที่ใบยืมนี้ถืออยู่ (รองรับใบยืมเก่าที่มี computerId เดียว)
+function loanMachines(log) {
+  if (log && Array.isArray(log.computerIds) && log.computerIds.length) return log.computerIds.slice();
+  return log && log.computerId ? [log.computerId] : [];
+}
+function reqQty(log) { const n = parseInt(log && log.quantity, 10); return n > 0 ? n : 1; }
 function isUsable(c) { return !!c && c.status !== 'maintenance'; }
 
 function busyRanges(occupancy, computerId, today, excludeLogId) {
@@ -1137,11 +1154,12 @@ function freeMachines(computers, occupancy, start, end, today, excludeLogId) {
   });
 }
 // วันเริ่มแรกที่ (>= from) ซึ่งมีเครื่องว่างตลอดช่วงยาว lengthDays วัน
-function findNextWindow(computers, occupancy, from, lengthDays, today) {
+function findNextWindow(computers, occupancy, from, lengthDays, today, qty) {
+  const need = qty > 0 ? qty : 1;
   if (!computers.some(isUsable)) return null;
   for (let i = 0; i <= SEARCH_HORIZON_DAYS; i++) {
     const s = addDays(from, i);
-    if (freeMachines(computers, occupancy, s, addDays(s, lengthDays - 1), today).length) return s;
+    if (freeMachines(computers, occupancy, s, addDays(s, lengthDays - 1), today).length >= need) return s;
   }
   return null;
 }
@@ -1150,11 +1168,13 @@ function homeStatus(computers, occupancy, today) {
   if (freeMachines(computers, occupancy, today, today, today).length) return { state: 'ok' };
   return { state: 'full', nextDate: findNextWindow(computers, occupancy, today, 1, today) };
 }
-function rangeStatus(computers, occupancy, start, end, today) {
-  if (freeMachines(computers, occupancy, start, end, today).length) return { ok: true };
+function rangeStatus(computers, occupancy, start, end, today, qty) {
+  const need = qty > 0 ? qty : 1;
+  const free = freeMachines(computers, occupancy, start, end, today).length;
+  if (free >= need) return { ok: true, free: free };
   const len = diffDays(start, end) + 1;
-  const ns = findNextWindow(computers, occupancy, start, len, today);
-  return { ok: false, nextStart: ns, nextEnd: ns ? addDays(ns, len - 1) : null };
+  const ns = findNextWindow(computers, occupancy, start, len, today, need);
+  return { ok: false, free: free, nextStart: ns, nextEnd: ns ? addDays(ns, len - 1) : null };
 }
 // ขยายวันคืนได้ถึงวันไหน (null = ไม่มีใครจองต่อ ไม่จำกัด)
 function maxExtendEnd(occupancy, computerId, logId, currentEnd, today) {
@@ -1163,22 +1183,37 @@ function maxExtendEnd(occupancy, computerId, logId, currentEnd, today) {
     .map(function (r) { return r.start; }).sort();
   return later.length ? addDays(later[0], -1) : null;
 }
+// ต่อวันได้ถึงวันไหนเมื่อถือหลายเครื่อง (ต้องไม่ชนคิวถัดไปของเครื่องใดเลย)
+function maxExtendEndAll(occupancy, ids, logId, currentEnd, today) {
+  let best = null;
+  ids.forEach(function (id) {
+    const m = maxExtendEnd(occupancy, id, logId, currentEnd, today);
+    if (m !== null && (best === null || m < best)) best = m;
+  });
+  return best;
+}
 // เครื่องที่ผู้ยืมคนเดิม (อีเมลเดียวกัน) ถืออยู่และเพิ่งครบกำหนดก่อนช่วงที่ขอใหม่ → แนะนำให้ใช้เครื่องเดิมต่อ
-function continuationMachineId(logs, log) {
+function continuationMachineIds(logs, log) {
   const email = String(log.borrowerEmail || '').trim().toLowerCase();
-  if (!email) return null;
+  if (!email) return [];
   const hit = logs.filter(function (l) {
-    if (l.status !== 'approved' || !l.computerId) return false;
+    if (l.status !== 'approved' || !loanMachines(l).length) return false;
     if (String(l.borrowerEmail || '').trim().toLowerCase() !== email) return false;
     const gap = diffDays(l.endDate, log.startDate);
     return gap >= 1 && gap <= CONTINUATION_GAP_DAYS;
   }).sort(function (a, b) { return a.endDate < b.endDate ? 1 : -1; });
-  return hit.length ? hit[0].computerId : null;
+  return hit.length ? loanMachines(hit[0]) : [];
+}
+function validateQty(qty, usableCount) {
+  if (!(qty >= 1)) return 'จำนวนเครื่องต้องอย่างน้อย 1 เครื่อง';
+  if (qty > usableCount) return 'จำนวนเครื่องที่ขอ (' + qty + ') มากกว่าจำนวนเครื่องที่ใช้งานได้ทั้งหมด (' + usableCount + ')';
+  return null;
 }
 function validateRange(start, end, today) {
   if (!start || !end) return 'กรุณาเลือกวันที่เริ่มยืมและวันที่คืน';
   if (start < today) return 'วันที่เริ่มยืมต้องไม่ใช่วันที่ผ่านมาแล้ว';
   if (end < start) return 'วันที่คืนต้องไม่ก่อนวันที่เริ่มยืม';
+  if (diffDays(start, end) > MAX_LOAN_DAYS) return 'ระยะเวลายืมต้องไม่เกิน ' + MAX_LOAN_DAYS + ' วัน (ต่อวันยืมเพิ่มได้โดยผู้ดูแลระบบ)';
   return null;
 }
 /* <</AVAIL-CORE>> */
@@ -1347,18 +1382,25 @@ function renderRangePanel() {
   if (bad) { panel.innerHTML = `<div class="rp rp-warn"><b>⚠️ ${esc(bad)}</b></div>`; return; }
 
   const n = diffDays(start, end) + 1;
-  const st = rangeStatus(computers, occupancy, start, end, today);
+  const qty = getQty();
+  const usable = computers.filter(isUsable).length;
+  const qBad = validateQty(qty, usable);
+  if (qBad) { panel.innerHTML = `<div class="rp rp-warn"><b>⚠️ ${esc(qBad)}</b></div>`; return; }
+  $('quantity').max = usable;
+  const st = rangeStatus(computers, occupancy, start, end, today, qty);
+  const qTxt = qty > 1 ? ` · ${qty} เครื่อง` : '';
   if (st.ok) {
     rangeOK = true;
     panel.innerHTML = `<div class="rp rp-ok"><b>✅ ช่วงนี้ยืมได้</b>
-      <div>${esc(fmtDay(start, true))} – ${esc(fmtDay(end, true))} (${n} วัน)</div></div>`;
+      <div>${esc(fmtDay(start, true))} – ${esc(fmtDay(end, true))} (${n} วัน${qTxt})</div></div>`;
   } else if (st.nextStart) {
-    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ช่วงนี้เครื่องหมด</b>
-      <div>ช่วงที่ว่างถัดไป (${n} วันเท่ากัน):<br><b>${esc(fmtDay(st.nextStart, true))} – ${esc(fmtDay(st.nextEnd, true))}</b></div>
+    const why = qty > 1 ? `ช่วงนี้ว่างเพียง ${st.free} เครื่อง แต่ต้องการ ${qty} เครื่อง` : 'ช่วงนี้เครื่องหมด';
+    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ${why}</b>
+      <div>ช่วงที่ว่างถัดไป (${n} วันเท่ากัน${qTxt}):<br><b>${esc(fmtDay(st.nextStart, true))} – ${esc(fmtDay(st.nextEnd, true))}</b></div>
       <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px"
         onclick="applySuggestedRange('${st.nextStart}','${st.nextEnd}')">ใช้ช่วงนี้แทน</button></div>`;
   } else {
-    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ช่วงนี้เครื่องหมด</b>
+    panel.innerHTML = `<div class="rp rp-full"><b>⛔ ${qty > 1 ? 'เครื่องว่างไม่พอสำหรับ ' + qty + ' เครื่อง' : 'ช่วงนี้เครื่องหมด'}</b>
       <div>ยังไม่ทราบกำหนดวันว่าง กรุณาติดต่อผู้ดูแลระบบ</div></div>`;
   }
 }
@@ -1373,7 +1415,19 @@ window.toggleStudentFields = function () {
   const t = $('borrowerType').value;
   const sf = $('studentFields');
   if (sf) sf.style.display = t === 'student' ? 'block' : 'none';
+  const qf = $('qtyField');
+  const multi = t === 'teacher' || t === 'staff';
+  if (qf) qf.style.display = multi ? 'block' : 'none';
+  if (!multi) $('quantity').value = 1;
+  renderRangePanel();
 };
+function getQty() {
+  const t = $('borrowerType').value;
+  if (t !== 'teacher' && t !== 'staff') return 1;
+  const n = parseInt($('quantity').value, 10);
+  return n > 0 ? n : 0;
+}
+window.renderRangePanel = renderRangePanel;
 
 // ── ขอยืม (ผู้ยืมส่งคำขอ → รออนุมัติ, ยังไม่ระบุเครื่อง) ──
 window.submitBooking = async function (e) {
@@ -1383,8 +1437,11 @@ window.submitBooking = async function (e) {
 
   const bad = validateRange(start, end, today);
   if (bad) { showAlert('bookingAlert', 'err', bad); return; }
-  if (!rangeStatus(computers, occupancy, start, end, today).ok) {
-    showAlert('bookingAlert', 'err', 'ช่วงวันที่นี้เครื่องหมดแล้ว กรุณาเลือกช่วงอื่น');
+  const qty = getQty();
+  const qBad = validateQty(qty, computers.filter(isUsable).length);
+  if (qBad) { showAlert('bookingAlert', 'err', qBad); return; }
+  if (!rangeStatus(computers, occupancy, start, end, today, qty).ok) {
+    showAlert('bookingAlert', 'err', qty > 1 ? 'ช่วงวันที่นี้มีเครื่องว่างไม่พอตามจำนวนที่ขอ กรุณาเลือกช่วงอื่นหรือลดจำนวน' : 'ช่วงวันที่นี้เครื่องหมดแล้ว กรุณาเลือกช่วงอื่น');
     renderRangePanel(); return;
   }
 
@@ -1399,6 +1456,7 @@ window.submitBooking = async function (e) {
     studentId:     $('studentId').value.trim(),
     department:    $('department').value.trim(),
     purpose:       $('purpose').value.trim(),
+    quantity:      qty,
     startDate:     start,
     endDate:       end,
     requestDate:   new Date().toISOString(),
@@ -1425,14 +1483,15 @@ window.submitBooking = async function (e) {
     : 'บันทึกคำขอแล้ว แต่ส่งอีเมลแจ้งไม่สำเร็จ กรุณาติดต่อผู้ดูแลระบบ');
   $('bookingForm').reset();
   $('studentFields').style.display = 'none';
+  $('qtyField').style.display = 'none';
   renderRangePanel();
   btn.disabled = false; btn.innerHTML = 'ส่งคำขอยืม';
 };
 
 // ── RENDER: จัดการยืม (Admin) ────────────────────
 function activeLoans() {
-  return logs.filter(l => l.status === 'approved' && l.computerId
-    && occupancy[l.computerId] && occupancy[l.computerId][l.logId]);
+  return logs.filter(l => l.status === 'approved' && loanMachines(l)
+    .some(id => occupancy[id] && occupancy[id][l.logId]));
 }
 
 function renderManage() {
@@ -1463,13 +1522,15 @@ function renderManage() {
   renderLoans(loans, today);
 }
 
-function pickAssign(free, log, cont) {
+function pickAssign(free, log, cont, qty) {
   const ids = free.map(c => c.id);
-  const kept = assignChoice[log.logId];
-  if (kept && ids.includes(kept)) return kept;
-  if (cont && ids.includes(cont)) return cont;
-  if (log.computerId && ids.includes(log.computerId)) return log.computerId;   // คำขอเก่าที่ผู้ยืมเคยเลือกเครื่องไว้
-  return ids[0] || '';
+  const out = [];
+  const add = id => { if (ids.includes(id) && !out.includes(id)) out.push(id); };
+  (assignChoice[log.logId] || []).forEach(add);
+  if (out.length < qty) (cont || []).forEach(add);
+  if (out.length < qty) loanMachines(log).forEach(add);   // คำขอเก่าที่ผู้ยืมเคยเลือกเครื่องไว้
+  ids.forEach(id => { if (out.length < qty) add(id); });
+  return out.slice(0, qty);
 }
 
 function renderPending(pending, today) {
@@ -1478,19 +1539,25 @@ function renderPending(pending, today) {
     box.innerHTML = '<div class="empty"><span class="empty-ico">✅</span>ไม่มีคำขอรออนุมัติ</div>'; return;
   }
   box.innerHTML = pending.map(l => {
+    const qty = reqQty(l);
     const free = freeMachines(computers, occupancy, l.startDate, l.endDate, today);
-    const cont = continuationMachineId(logs, l);
-    const sel = pickAssign(free, l, cont);
+    const cont = continuationMachineIds(logs, l);
+    const sel = pickAssign(free, l, cont, qty);
     const n = diffDays(l.startDate, l.endDate) + 1;
     const idLine = [l.studentId, l.department].filter(Boolean).map(esc).join(' · ');
     const id = esc(l.logId);
+    const enough = free.length >= qty;
     let assign;
-    if (free.length) {
-      const opts = free.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.id)}${c.id === cont ? ' ★ เครื่องเดิมของผู้ยืม' : ''}${c.id === l.computerId ? ' (ผู้ยืมเลือกไว้)' : ''}</option>`).join('');
-      assign = `<select id="assign-${id}" onchange="setAssign('${id}', this.value)">${opts}</select>`;
+    if (enough && qty === 1) {
+      const opts = free.map(c => `<option value="${esc(c.id)}" ${sel.includes(c.id) ? 'selected' : ''}>${esc(c.id)}${cont.includes(c.id) ? ' ★ เครื่องเดิมของผู้ยืม' : ''}</option>`).join('');
+      assign = `<select id="assign-${id}" onchange="setAssign('${id}')">${opts}</select>`;
+    } else if (enough) {
+      const boxes = free.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''} onchange="setAssign('${id}')"> ${esc(c.id)}${cont.includes(c.id) ? ' ★' : ''}</label>`).join('');
+      assign = `<div id="assign-${id}" class="chk-grid">${boxes}</div>
+        <div class="dim" id="assign-count-${id}" style="margin-top:6px">เลือก ${sel.length} / ${qty} เครื่อง</div>`;
     } else {
-      const next = findNextWindow(computers, occupancy, l.startDate, n, today);
-      assign = `<div class="no-free">ไม่มีเครื่องว่างในช่วงนี้${next ? ' — ว่างอีกครั้ง ' + esc(fmtDay(next)) : ''}</div>`;
+      const next = findNextWindow(computers, occupancy, l.startDate, n, today, qty);
+      assign = `<div class="no-free">${qty > 1 ? `ว่างเพียง ${free.length} เครื่อง แต่ผู้ยืมขอ ${qty} เครื่อง` : 'ไม่มีเครื่องว่างในช่วงนี้'}${next ? ' — มีเครื่องพอ ' + esc(fmtDay(next)) : ''}</div>`;
     }
     return `<div class="req-card">
       <div class="req-head">
@@ -1500,10 +1567,11 @@ function renderPending(pending, today) {
       ${idLine ? `<div class="req-row dim">${idLine}</div>` : ''}
       <div class="req-row">🎯 ${esc(l.purpose)}</div>
       <div class="req-row">📅 ${esc(fmtDay(l.startDate))} – ${esc(fmtDay(l.endDate))} (${n} วัน)</div>
+      ${qty > 1 ? `<div class="req-row"><b>💻 ขอยืม ${qty} เครื่อง</b></div>` : ''}
       <div class="req-row dim">🕒 ยื่นเมื่อ ${esc(fmtTS(l.requestDate))}</div>
-      <div class="field" style="margin:12px 0 10px"><label>มอบหมายเครื่อง</label>${assign}</div>
+      <div class="field" style="margin:12px 0 10px"><label>มอบหมายเครื่อง${qty > 1 ? ` (เลือกให้ครบ ${qty})` : ''}</label>${assign}</div>
       <div class="req-actions">
-        <button class="btn btn-jade btn-sm" style="flex:1" ${free.length ? '' : 'disabled'} onclick="approveLog('${id}')">✓ อนุมัติ</button>
+        <button class="btn btn-jade btn-sm" style="flex:1" ${enough ? '' : 'disabled'} onclick="approveLog('${id}')">✓ อนุมัติ</button>
         <button class="btn btn-coral btn-sm" onclick="rejectLog('${id}')">✗ ไม่อนุมัติ</button>
       </div>
     </div>`;
@@ -1533,7 +1601,7 @@ function renderLoans(loans, today) {
     }
     const ext = l.extendedCount ? ` <span class="dim">(ต่อ ${l.extendedCount} ครั้ง)</span>` : '';
     return `<tr>
-      <td class="m b">${esc(l.computerId)}</td>
+      <td class="m b">${esc(loanMachines(l).join(', '))}${loanMachines(l).length > 1 ? ` <span class="dim">(${loanMachines(l).length} เครื่อง)</span>` : ''}</td>
       <td><div class="b">${esc(l.borrowerName)}</div><div class="dim">${esc(l.borrowerEmail)}</div></td>
       <td>${esc(fmtDay(l.startDate))} – ${esc(fmtDay(l.endDate))}${ext}</td>
       <td>${pill}</td>
@@ -1542,37 +1610,51 @@ function renderLoans(loans, today) {
   }).join('');
 }
 
-window.setAssign = function (logId, val) { assignChoice[logId] = val; };
+function readAssign(logId) {
+  const el = $('assign-' + logId); if (!el) return [];
+  if (el.tagName === 'SELECT') return el.value ? [el.value] : [];
+  return Array.from(el.querySelectorAll('input[type=checkbox]:checked')).map(i => i.value);
+}
+window.setAssign = function (logId) {
+  const ids = readAssign(logId);
+  assignChoice[logId] = ids;
+  const log = logs.find(l => l.logId === logId);
+  const c = $('assign-count-' + logId);
+  if (c && log) c.textContent = `เลือก ${ids.length} / ${reqQty(log)} เครื่อง`;
+};
 
 // ── อนุมัติ / ไม่อนุมัติ ───────────────────────────
 window.approveLog = async function (logId) {
   const log = logs.find(l => l.logId === logId);
   if (!log || log.status !== 'pending') return;
-  const compId = ($('assign-' + logId) || {}).value;
-  if (!compId) { toast('กรุณาเลือกเครื่องที่จะมอบหมาย', 'err'); return; }
+  const qty = reqQty(log);
+  const ids = readAssign(logId);
+  if (ids.length !== qty) { toast(`กรุณาเลือกเครื่องให้ครบ ${qty} เครื่อง (เลือกแล้ว ${ids.length})`, 'err'); return; }
   const today = todayYMD();
-  if (!isMachineFree(occupancy, compId, log.startDate, log.endDate, today)) {
-    toast(compId + ' ถูกจองในช่วงนี้แล้ว กรุณาเลือกเครื่องอื่น', 'err'); renderManage(); return;
-  }
-  if (!confirm(`อนุมัติให้ ${log.borrowerName} ยืม ${compId}\n${fmtDay(log.startDate)} – ${fmtDay(log.endDate)} ?`)) return;
+  const busy = ids.filter(id => !isMachineFree(occupancy, id, log.startDate, log.endDate, today));
+  if (busy.length) { toast(busy.join(', ') + ' ถูกจองในช่วงนี้แล้ว กรุณาเลือกเครื่องอื่น', 'err'); renderManage(); return; }
+  const label = ids.join(', ');
+  if (!confirm(`อนุมัติให้ ${log.borrowerName} ยืม ${label}\n${fmtDay(log.startDate)} – ${fmtDay(log.endDate)} ?`)) return;
 
   const now = new Date().toISOString();
   const upd = {};
   upd['logs/' + logId + '/status']       = 'approved';
-  upd['logs/' + logId + '/computerId']   = compId;
+  upd['logs/' + logId + '/computerIds']  = ids;
+  upd['logs/' + logId + '/computerId']   = ids[0];
+  upd['logs/' + logId + '/quantity']     = qty;
   upd['logs/' + logId + '/approverName'] = currentUser;
   upd['logs/' + logId + '/approvalDate'] = now;
-  upd['occupancy/' + compId + '/' + logId] = { start: log.startDate, end: log.endDate };
+  ids.forEach(id => { upd['occupancy/' + id + '/' + logId] = { start: log.startDate, end: log.endDate }; });
   try { await update(ref(db), upd); }
   catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
   delete assignChoice[logId];
 
   const mailOK = await trySend(async () => {
-    await sendBorrowerMail(log, 'approved', log.borrowerEmail, { computerId: compId });
-    if (permissions.admin) await sendBorrowerMail(log, 'approved', permissions.admin, { computerId: compId });
+    await sendBorrowerMail(log, 'approved', log.borrowerEmail, { computerId: label });
+    if (permissions.admin) await sendBorrowerMail(log, 'approved', permissions.admin, { computerId: label });
   });
-  toast(mailOK ? `✓ อนุมัติแล้ว มอบหมาย ${compId} และส่งอีเมลแจ้งผู้ยืมแล้ว`
-               : `✓ อนุมัติแล้ว มอบหมาย ${compId} แต่ส่งอีเมลไม่สำเร็จ`, mailOK ? 'ok' : 'err');
+  toast(mailOK ? `✓ อนุมัติแล้ว มอบหมาย ${label} และส่งอีเมลแจ้งผู้ยืมแล้ว`
+               : `✓ อนุมัติแล้ว มอบหมาย ${label} แต่ส่งอีเมลไม่สำเร็จ`, mailOK ? 'ok' : 'err');
 };
 
 window.rejectLog = async function (logId) {
@@ -1600,23 +1682,25 @@ window.rejectLog = async function (logId) {
 window.returnLoan = async function (logId) {
   const log = logs.find(l => l.logId === logId);
   if (!log) return;
-  if (!confirm(`รับคืน ${log.computerId} จาก ${log.borrowerName} ?`)) return;
+  const ids = loanMachines(log), label = ids.join(', ');
+  if (!confirm(`รับคืน ${label} จาก ${log.borrowerName} ?`)) return;
   const upd = {};
   upd['logs/' + logId + '/status']     = 'returned';
   upd['logs/' + logId + '/returnDate'] = new Date().toISOString();
-  upd['occupancy/' + log.computerId + '/' + logId] = null;
-  try { await update(ref(db), upd); toast(`✓ รับคืน ${log.computerId} แล้ว เครื่องกลับมาว่าง`); }
+  ids.forEach(id => { upd['occupancy/' + id + '/' + logId] = null; });
+  try { await update(ref(db), upd); toast(`✓ รับคืน ${label} แล้ว เครื่องกลับมาว่าง`); }
   catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
 };
 
 window.cancelLoan = async function (logId) {
   const log = logs.find(l => l.logId === logId);
   if (!log) return;
-  if (!confirm(`ยกเลิกการจอง ${log.computerId} ของ ${log.borrowerName} (${fmtDay(log.startDate)} – ${fmtDay(log.endDate)}) ?`)) return;
+  const ids = loanMachines(log), label = ids.join(', ');
+  if (!confirm(`ยกเลิกการจอง ${label} ของ ${log.borrowerName} (${fmtDay(log.startDate)} – ${fmtDay(log.endDate)}) ?`)) return;
   const upd = {};
   upd['logs/' + logId + '/status']       = 'cancelled';
   upd['logs/' + logId + '/cancelledDate'] = new Date().toISOString();
-  upd['occupancy/' + log.computerId + '/' + logId] = null;
+  ids.forEach(id => { upd['occupancy/' + id + '/' + logId] = null; });
   try { await update(ref(db), upd); } catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
   const mailOK = await trySend(() => sendBorrowerMail(log, 'cancelled', log.borrowerEmail));
   toast(mailOK ? 'ยกเลิกการจองและแจ้งผู้ยืมแล้ว' : 'ยกเลิกการจองแล้ว แต่ส่งอีเมลไม่สำเร็จ', mailOK ? 'ok' : 'err');
@@ -1626,13 +1710,14 @@ window.openExtend = function (logId) {
   const log = logs.find(l => l.logId === logId);
   if (!log) return;
   const today = todayYMD();
-  const max = maxExtendEnd(occupancy, log.computerId, logId, log.endDate, today);
+  const ids = loanMachines(log), label = ids.join(', ');
+  const max = maxExtendEndAll(occupancy, ids, logId, log.endDate, today);
   if (max !== null && max <= log.endDate) {
-    toast(`ต่อวันยืมไม่ได้ — ${log.computerId} มีผู้จองต่อตั้งแต่ ${fmtDay(addDays(max, 1), true)}`, 'err'); return;
+    toast(`ต่อวันยืมไม่ได้ — ${label} มีผู้จองต่อ (เครื่องใดเครื่องหนึ่ง) ตั้งแต่ ${fmtDay(addDays(max, 1), true)}`, 'err'); return;
   }
   extendTarget = logId;
   const minDate = addDays(log.endDate, 1) < today ? today : addDays(log.endDate, 1);
-  $('extendInfo').innerHTML = `<b>${esc(log.computerId)}</b> · ${esc(log.borrowerName)}<br>
+  $('extendInfo').innerHTML = `<b>${esc(label)}</b> · ${esc(log.borrowerName)}<br>
     กำหนดคืนเดิม: ${esc(fmtDay(log.endDate, true))}`;
   const inp = $('extendDate');
   inp.min = minDate; inp.value = minDate;
@@ -1647,7 +1732,8 @@ window.confirmExtend = async function () {
   if (!log) { closeModal('extendModal'); return; }
   const today = todayYMD();
   const newEnd = $('extendDate').value;
-  const max = maxExtendEnd(occupancy, log.computerId, log.logId, log.endDate, today);
+  const ids = loanMachines(log);
+  const max = maxExtendEndAll(occupancy, ids, log.logId, log.endDate, today);
   if (!newEnd || newEnd <= log.endDate || newEnd < today) { toast('กรุณาเลือกวันคืนใหม่ที่อยู่หลังวันคืนเดิม', 'err'); return; }
   if (max !== null && newEnd > max) { toast('เลือกเกินวันที่มีผู้จองต่อ', 'err'); return; }
 
@@ -1655,7 +1741,7 @@ window.confirmExtend = async function () {
   upd['logs/' + log.logId + '/endDate'] = newEnd;
   upd['logs/' + log.logId + '/originalEndDate'] = log.originalEndDate || log.endDate;
   upd['logs/' + log.logId + '/extendedCount'] = (log.extendedCount || 0) + 1;
-  upd['occupancy/' + log.computerId + '/' + log.logId + '/end'] = newEnd;
+  ids.forEach(id => { upd['occupancy/' + id + '/' + log.logId + '/end'] = newEnd; });
   try { await update(ref(db), upd); }
   catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); return; }
   closeModal('extendModal');
@@ -1670,7 +1756,7 @@ function renderMachines() {
   const today = todayYMD();
   const loans = activeLoans();
   grid.innerHTML = computers.map(c => {
-    const mine = loans.filter(l => l.computerId === c.id).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    const mine = loans.filter(l => loanMachines(l).includes(c.id)).sort((a, b) => a.startDate.localeCompare(b.startDate));
     const holdingNow = mine.some(l => l.startDate <= today);
     let tag;
     if (c.status === 'maintenance') tag = '<span class="s-pill sp-maint">ชำรุด/รอซ่อม</span>';
@@ -1700,7 +1786,7 @@ function renderMachines() {
 
 window.updateMachineStatus = async function (id, status) {
   if (status === 'maintenance') {
-    const n = activeLoans().filter(l => l.computerId === id).length;
+    const n = activeLoans().filter(l => loanMachines(l).includes(id)).length;
     if (n && !confirm(`${id} ยังมีการยืม/จอง ${n} รายการ\nตั้งเป็นชำรุดต่อไปหรือไม่? (รายการเดิมจะยังอยู่ ต้องจัดการเอง)`)) { renderMachines(); return; }
   }
   try { await update(ref(db, 'computers/' + id), { status }); toast(`อัปเดตสถานะ ${id} เรียบร้อย`); }
@@ -1714,12 +1800,14 @@ window.updateNote = async function (id, note) {
 // นำเข้ารายการที่อนุมัติไว้ในระบบเดิม (ก่อนมี node occupancy) — เฉพาะที่ยังไม่ครบกำหนด
 window.syncOccupancy = async function () {
   const today = todayYMD();
-  const todo = logs.filter(l => l.status === 'approved' && l.computerId && l.startDate && l.endDate
-    && l.endDate >= today && !(occupancy[l.computerId] && occupancy[l.computerId][l.logId]));
+  const todo = [];
+  logs.filter(l => l.status === 'approved' && l.startDate && l.endDate && l.endDate >= today).forEach(l => {
+    loanMachines(l).forEach(id => { if (!(occupancy[id] && occupancy[id][l.logId])) todo.push({ id, l }); });
+  });
   if (!todo.length) { toast('ไม่มีรายการที่ต้องนำเข้า'); return; }
   if (!confirm(`พบ ${todo.length} รายการที่อนุมัติไว้แต่ยังไม่อยู่ในตารางการยืม\nนำเข้าตอนนี้หรือไม่?`)) return;
   const upd = {};
-  todo.forEach(l => { upd['occupancy/' + l.computerId + '/' + l.logId] = { start:l.startDate, end:l.endDate }; });
+  todo.forEach(t => { upd['occupancy/' + t.id + '/' + t.l.logId] = { start:t.l.startDate, end:t.l.endDate }; });
   try { await update(ref(db), upd); toast(`✓ นำเข้า ${todo.length} รายการแล้ว`); }
   catch (e) { toast('เกิดข้อผิดพลาด: ' + e.message, 'err'); }
 };
@@ -1743,7 +1831,7 @@ function renderLogs() {
       <td>${esc(fmtTS(l.requestDate))}</td>
       <td class="b">${esc(l.borrowerName)}</td>
       <td>${esc(TYPE_LABEL[l.borrowerType] || '—')}</td>
-      <td class="m">${esc(l.computerId || '—')}</td>
+      <td class="m">${esc(loanMachines(l).join(', ') || (reqQty(l) > 1 ? 'ขอ ' + reqQty(l) + ' เครื่อง' : '—'))}</td>
       <td>${esc(fmtDay(l.startDate))}</td>
       <td>${esc(fmtDay(l.endDate))}${ext}</td>
       <td><span class="s-pill ${p[0]}">${p[1]}</span></td>
@@ -1767,6 +1855,7 @@ function baseMailParams(log) {
     student_id:     log.studentId || '—',
     department:     log.department || '—',
     purpose:        log.purpose || '—',
+    quantity:       String(reqQty(log)),
     start_date:     fmtDay(log.startDate, true),
     end_date:       fmtDay(log.endDate, true),
     request_date:   fmtTS(log.requestDate)
@@ -1799,7 +1888,7 @@ const MAIL_KINDS = {
 async function sendBorrowerMail(log, kind, toEmail, extra) {
   const x = extra || {};
   const k = MAIL_KINDS[kind];
-  const computerId = x.computerId || log.computerId || 'ยังไม่ระบุ (ผู้ดูแลจะมอบหมายเมื่ออนุมัติ)';
+  const computerId = x.computerId || loanMachines(log).join(', ') || 'ยังไม่ระบุ (ผู้ดูแลจะมอบหมายเมื่ออนุมัติ)';
   return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_BORROWER, {
     ...baseMailParams(log),
     to_email:      toEmail,
