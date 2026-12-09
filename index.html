@@ -1096,7 +1096,8 @@ const firebaseConfig = {
   projectId: "laptop-borrowing-system-e8a4e",
   storageBucket: "laptop-borrowing-system-e8a4e.firebasestorage.app",
   messagingSenderId: "794986308404",
-  appId: "1:794986308404:web:2f32d61c85cd920034bb61",};
+  appId: "1:794986308404:web:2f32d61c85cd920034bb61",
+};
 
 const EMAILJS_PUBLIC_KEY = 'mwvgufG3CgQA-lI8T';
 const EMAILJS_SERVICE_ID = 'service_vr051ds';
@@ -1903,7 +1904,7 @@ async function sendBorrowerMail(log, kind, toEmail, extra) {
   const x = extra || {};
   const k = MAIL_KINDS[kind];
   const computerId = x.computerId || loanMachines(log).join(', ') || 'ยังไม่ระบุ (ผู้ดูแลจะมอบหมายเมื่ออนุมัติ)';
-  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_BORROWER, {
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_BORROWER, {
     ...baseMailParams(log),
     to_email:      toEmail,
     to_name:       log.borrowerName,
@@ -1924,7 +1925,7 @@ async function sendBorrowerMail(log, kind, toEmail, extra) {
 }
 
 async function sendApproverMail(log) {
-  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TMPL_APPROVER, {
+  return emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_APPROVER, {
     ...baseMailParams(log),
     to_email:      permissions.approver,
     email:         permissions.approver,
